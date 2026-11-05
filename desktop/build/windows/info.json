@@ -1,15 +1,17 @@
 {
 	"fixed": {
-		"file_version": "0.0.1"
+		"file_version": "0.0.1",
+		"product_version": "0.0.1"
 	},
 	"info": {
 		"0409": {
+			"FileVersion": "0.0.1",
 			"ProductVersion": "0.0.1",
 			"CompanyName": "litai686",
-			"FileDescription": "Trojan-Go Desktop",
+			"FileDescription": "Trojan-Go desktop client",
 			"LegalCopyright": "Copyright (c) 2026 litai686",
 			"ProductName": "Trojan-Go Desktop",
-			"Comments": "Trojan-Go desktop client"
+			"Comments": "Manage multiple trojan-go client profiles with live logs and in-app updates."
 		}
 	}
 }

@@ -42,6 +42,14 @@ export function createMock() {
     }
   };
 
+  const defaultDirectSites = [
+    "domain:baidu.com",
+    "domain:qq.com",
+    "domain:taobao.com",
+    "domain:bilibili.com",
+    "domain:163.com",
+  ];
+
   const settings = {
     autoStart: false,
     autoCheckUpdate: true,
@@ -51,6 +59,7 @@ export function createMock() {
     lastProfileId: "",
     updateChannel: "stable",
     updateRepository: "litai686/trojan-go",
+    directSites: [...defaultDirectSites],
   };
 
   const profiles = [
@@ -184,7 +193,7 @@ export function createMock() {
     buildTime: "2026-10-22T00:00:00Z",
     goVersion: "go1.26.4",
     platform: "windows/amd64",
-    wailsVersion: "v3.0.0-beta.34",
+    wailsVersion: "v3.1.0",
     dataDir: "C:\\Users\\demo\\AppData\\Roaming\\trojan-go-desktop",
     installDir: "C:\\Users\\demo\\AppData\\Local\\Programs\\Trojan-Go Desktop",
     binaryPath: "C:\\Users\\demo\\AppData\\Local\\Programs\\Trojan-Go Desktop\\trojan-go.exe",

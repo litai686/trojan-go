@@ -98,8 +98,66 @@ func TestNormalizeSettings(t *testing.T) {
 	if s.MaxLogLines != 2000 || s.Theme != "system" || s.UpdateChannel != "stable" || s.UpdateRepository == "" {
 		t.Fatalf("unexpected defaults: %#v", s)
 	}
+	if len(s.DirectSites) == 0 {
+		t.Fatal("expected default direct sites")
+	}
 	s = NormalizeSettings(Settings{MaxLogLines: 99999, Theme: "dark", UpdateChannel: "prerelease", UpdateRepository: "a/b"})
 	if s.MaxLogLines != 2000 || s.Theme != "dark" || s.UpdateChannel != "prerelease" || s.UpdateRepository != "a/b" {
 		t.Fatalf("unexpected normalization: %#v", s)
+	}
+	if got := NormalizeSettings(Settings{DirectSites: []string{}}).DirectSites; got == nil || len(got) != 0 {
+		t.Fatalf("explicit empty list should stay empty: %#v", got)
+	}
+}
+
+func TestNormalizeDirectSites(t *testing.T) {
+	got := NormalizeDirectSites([]string{
+		" https://www.baidu.com/s?wd=1 ",
+		"Baidu.com",
+		"",
+		"# 注释",
+		"1.2.3.4",
+		"10.0.0.0/8",
+		"cidr:192.168.1.0/24",
+		"regexp:^a\\.com$",
+		"domain:",
+		"domain:*.Example.COM",
+		"geosite:CN",
+		".cn",
+		"domain:.CN",
+	})
+	want := []string{
+		"domain:www.baidu.com",
+		"domain:baidu.com",
+		"cidr:1.2.3.4/32",
+		"cidr:10.0.0.0/8",
+		"cidr:192.168.1.0/24",
+		"regexp:^a\\.com$",
+		"domain:example.com",
+		"geosite:cn",
+		"domain:cn",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("NormalizeDirectSites() = %#v, want %#v", got, want)
+	}
+}
+
+func TestSettingsDirectSitesPersist(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := s.GetSettings()
+	settings.DirectSites = []string{"domain:example.cn"}
+	if _, err := s.SaveSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reopened.GetSettings().DirectSites; !reflect.DeepEqual(got, []string{"domain:example.cn"}) {
+		t.Fatalf("direct sites = %#v", got)
 	}
 }

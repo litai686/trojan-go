@@ -4,17 +4,24 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 const (
 	fileVersion      = 1
 	profilesFileName = "profiles.json"
 	settingsFileName = "settings.json"
+
+	maxDirectRules   = 500
+	maxDirectRuleLen = 200
 )
 
 type profilesFile struct {
@@ -59,7 +66,7 @@ func Open(dir string) (*Store, error) {
 	var sf settingsFile
 	if err := loadJSON(filepath.Join(dir, settingsFileName), &sf); err != nil {
 		s.warnings = append(s.warnings, err.Error())
-	} else if sf.Version != 0 || sf.Settings != (Settings{}) {
+	} else if sf.Version != 0 || !reflect.DeepEqual(sf.Settings, Settings{}) {
 		s.settings = NormalizeSettings(sf.Settings)
 	}
 
@@ -188,11 +195,17 @@ func DefaultSettings() Settings {
 		Theme:            "system",
 		UpdateChannel:    "stable",
 		UpdateRepository: "litai686/trojan-go",
+		DirectSites:      DefaultDirectSites(),
 	}
 }
 
 // NormalizeSettings clamps and defaults settings loaded from disk or the UI.
 func NormalizeSettings(s Settings) Settings {
+	if s.DirectSites == nil {
+		s.DirectSites = DefaultDirectSites()
+	} else {
+		s.DirectSites = NormalizeDirectSites(s.DirectSites)
+	}
 	if s.MaxLogLines < 100 || s.MaxLogLines > 20000 {
 		s.MaxLogLines = 2000
 	}
@@ -210,6 +223,135 @@ func NormalizeSettings(s Settings) Settings {
 		s.UpdateRepository = "litai686/trojan-go"
 	}
 	return s
+}
+
+// defaultDirectSites keeps popular domestic sites outside the proxy. Rules use
+// the trojan-go router syntax; bare hosts are expanded to "domain:" rules.
+var defaultDirectSites = []string{
+	"domain:baidu.com",
+	"domain:bdstatic.com",
+	"domain:qq.com",
+	"domain:gtimg.com",
+	"domain:tencent.com",
+	"domain:taobao.com",
+	"domain:tmall.com",
+	"domain:alicdn.com",
+	"domain:alipay.com",
+	"domain:aliyun.com",
+	"domain:jd.com",
+	"domain:163.com",
+	"domain:126.net",
+	"domain:weibo.com",
+	"domain:sina.com.cn",
+	"domain:sohu.com",
+	"domain:bilibili.com",
+	"domain:hdslb.com",
+	"domain:douyin.com",
+	"domain:toutiao.com",
+	"domain:iqiyi.com",
+	"domain:youku.com",
+	"domain:zhihu.com",
+	"domain:meituan.com",
+	"domain:dianping.com",
+	"domain:mi.com",
+	"domain:xiaomi.com",
+	"domain:huawei.com",
+	"domain:12306.cn",
+	"domain:gov.cn",
+	"domain:edu.cn",
+}
+
+// DefaultDirectSites returns the built-in direct rule list.
+func DefaultDirectSites() []string {
+	return append([]string(nil), defaultDirectSites...)
+}
+
+var directRulePrefixes = []string{
+	"domain:", "full:", "keyword:", "regex:", "regexp:", "cidr:", "geosite:", "geoip:",
+}
+
+// NormalizeDirectSites cleans user-supplied direct rules. URLs are reduced to
+// their host, bare hosts and IPs get the matching trojan-go prefix, and
+// duplicate rules are dropped.
+func NormalizeDirectSites(list []string) []string {
+	out := make([]string, 0, len(list))
+	seen := make(map[string]struct{}, len(list))
+	for _, raw := range list {
+		rule := normalizeDirectRule(raw)
+		if rule == "" {
+			continue
+		}
+		key := rule
+		if !strings.HasPrefix(rule, "regex:") && !strings.HasPrefix(rule, "regexp:") {
+			key = strings.ToLower(rule)
+		}
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, rule)
+		if len(out) >= maxDirectRules {
+			break
+		}
+	}
+	return out
+}
+
+func normalizeDirectRule(raw string) string {
+	rule := strings.TrimSpace(raw)
+	if rule == "" || strings.HasPrefix(rule, "#") {
+		return ""
+	}
+	if utf8.RuneCountInString(rule) > maxDirectRuleLen {
+		return ""
+	}
+	for _, prefix := range directRulePrefixes {
+		if strings.HasPrefix(rule, prefix) {
+			value := strings.TrimSpace(rule[len(prefix):])
+			switch prefix {
+			case "domain:", "full:":
+				value = trimDomainDots(value)
+			case "geosite:", "geoip:":
+				value = strings.ToLower(value)
+			}
+			if value == "" {
+				return ""
+			}
+			return prefix + value
+		}
+	}
+	if _, _, err := net.ParseCIDR(rule); err == nil {
+		return "cidr:" + rule
+	}
+	if idx := strings.Index(rule, "://"); idx >= 0 {
+		rule = rule[idx+3:]
+	}
+	if idx := strings.IndexAny(rule, "/?#"); idx >= 0 {
+		rule = rule[:idx]
+	}
+	if host, _, err := net.SplitHostPort(rule); err == nil {
+		rule = host
+	}
+	rule = trimDomainDots(rule)
+	if rule == "" {
+		return ""
+	}
+	if ip := net.ParseIP(rule); ip != nil {
+		if ip.To4() != nil {
+			return "cidr:" + rule + "/32"
+		}
+		return "cidr:" + rule + "/128"
+	}
+	return "domain:" + strings.ToLower(rule)
+}
+
+// trimDomainDots normalizes "*.example.com." and ".cn" into "example.com"
+// and "cn", so a leading dot does not silently disable the rule.
+func trimDomainDots(value string) string {
+	value = strings.TrimPrefix(strings.TrimSpace(value), "*.")
+	value = strings.TrimPrefix(value, ".")
+	value = strings.TrimSuffix(value, ".")
+	return strings.ToLower(value)
 }
 
 func loadJSON(path string, v any) error {

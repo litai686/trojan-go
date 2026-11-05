@@ -1,6 +1,6 @@
 # Trojan-Go Desktop
 
-基于 **Wails v3.0.0-beta.34** 的 trojan-go 桌面客户端。前端为原生 HTML/CSS/ES Modules，零框架、零打包工具。
+基于 **Wails v3.1.0** 的 trojan-go 桌面客户端。前端为原生 HTML/CSS/ES Modules，零框架、零打包工具。
 
 ## 功能
 
@@ -9,7 +9,8 @@
 - 首页下拉选择配置并立即激活
 - 首页显示与服务器的 TCP 延迟（运行中每 15 秒刷新）
 - 实时显示 trojan-go 标准输出/错误输出（级别过滤、搜索、自动滚动）
-- 设置：启动时激活上次配置、启动时检查更新、日志缓冲、主题、自定义二进制路径
+- 设置：启动时激活上次配置、启动时检查更新、日志缓冲、主题、自定义二进制路径（修改即时保存）
+- 设置：国内直连列表，点「保存」后写入 trojan-go `router.bypass`，命中的域名/IP 不经过代理（代理运行中会自动重启）
 - 版本信息与关于页
 - GitHub Releases 自动更新（macOS/Linux，SHA-256 校验、原子替换、重启生效）
 - 关闭窗口默认隐藏到系统托盘，托盘菜单可显示主界面或退出
@@ -35,7 +36,7 @@ desktop/
 ## 环境要求
 
 - Go 1.26+
-- Wails CLI：`go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.34`
+- Wails CLI：`go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`
 - Windows：WebView2 Runtime；打包 NSIS 需要安装 [NSIS](https://nsis.sourceforge.io/)（`makensis` 在 PATH）
 - macOS：Xcode Command Line Tools
 - Linux：GTK4（>= 4.10）/ WebKitGTK 6.0、gcc（Ubuntu 24.04+；22.04 的 GTK 4.6 版本过低）

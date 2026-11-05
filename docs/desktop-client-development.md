@@ -2,7 +2,7 @@
 
 > 版本：v1（设计基线）
 > 目标读者：负责 `desktop/` 目录的后端、前端与发布工程师
-> 技术基线：Go 1.26 + Wails `v3.0.0-beta.34` + 原生 HTML/CSS/ES Modules
+> 技术基线：Go 1.26 + Wails `v3.1.0` + 原生 HTML/CSS/ES Modules
 
 ---
 
@@ -42,8 +42,8 @@
 | 组件 | 版本/选型 | 说明 |
 | --- | --- | --- |
 | Go | 1.26.4（与根模块一致） | 桌面端为独立 Go module |
-| Wails | `github.com/wailsapp/wails/v3 v3.0.0-beta.34` | 固定版本，不使用 `latest` |
-| Wails CLI | `wails3@v3.0.0-beta.34` | 构建、打包、生成运行时 |
+| Wails | `github.com/wailsapp/wails/v3 v3.1.0` | 固定版本，不使用 `latest` |
+| Wails CLI | `wails3@v3.1.0` | 构建、打包、生成运行时 |
 | 前端 | HTML5 + CSS3 + JavaScript（ES2022） | 原生 ES Modules，零框架、零打包 |
 | 前端运行时 | `/wails/runtime.js`（Wails 内置） | 通过 `import { Call, Events } from "/wails/runtime.js"` 调用 Go |
 | 配置存储 | JSON 文件 | 原子写入，无需数据库 |
@@ -53,7 +53,7 @@
 | macOS 安装包 | `.app`（zip 分发，Wails 打包） | `Contents/MacOS/trojan-go` |
 | Linux 安装包 | AppImage（Wails 打包） | AppDir 的 `usr/bin` 内含 `trojan-go` |
 
-> 注意：Wails v3 仍处于 beta，升级 SDK 时必须同步验证：
+> 注意：Wails v3 已发布正式版，升级 SDK 时仍必须同步验证：
 > `application.Options`、`Service` 绑定、`app.Updater`、`build/windows/nsis/project.nsi` 模板。
 
 ---
@@ -947,7 +947,7 @@ err := app.Updater.Init(updater.Config{
 
 | 风险 | 影响 | 对策 |
 | --- | --- | --- |
-| Wails v3 beta API 变动 | 编译失败/行为变化 | 固定 beta.34；升级时跑完整回归 |
+| Wails v3 API 变动 | 编译失败/行为变化 | 固定 v3.1.0；升级时跑完整回归 |
 | Windows 安装目录不可写 | 自动更新失败 | 默认用户目录安装；错误提示手动安装包 |
 | macOS 公证/签名 | 用户无法打开 | 正式发布前完成 Developer ID + notarize |
 | Linux WebKit 依赖 | 启动失败 | 文档声明 GTK4/WebKitGTK 6.0；AppImage 自带依赖 |

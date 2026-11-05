@@ -106,7 +106,7 @@ type wireConfig struct {
 	LogLevel   int        `json:"log_level"`
 	SSL        wireSSL    `json:"ssl"`
 	Mux        wireToggle `json:"mux"`
-	Router     wireToggle `json:"router"`
+	Router     wireRouter `json:"router"`
 }
 
 type wireSSL struct {
@@ -120,9 +120,44 @@ type wireToggle struct {
 	Enabled bool `json:"enabled"`
 }
 
+type wireRouter struct {
+	Enabled bool     `json:"enabled"`
+	Bypass  []string `json:"bypass,omitempty"`
+}
+
+// ValidateDirectRules rejects rules that would make trojan-go fail to load its
+// router configuration.
+func ValidateDirectRules(list []string) error {
+	for _, rule := range list {
+		switch {
+		case strings.HasPrefix(rule, "regex:"), strings.HasPrefix(rule, "regexp:"):
+			expr := rule[strings.Index(rule, ":")+1:]
+			if _, err := regexp.Compile(expr); err != nil {
+				return fmt.Errorf("直连规则正则无效: %s", rule)
+			}
+		case strings.HasPrefix(rule, "cidr:"):
+			if _, _, err := net.ParseCIDR(strings.TrimPrefix(rule, "cidr:")); err != nil {
+				return fmt.Errorf("直连规则 CIDR 无效: %s", rule)
+			}
+		case strings.HasPrefix(rule, "geosite:"), strings.HasPrefix(rule, "geoip:"):
+			code := rule[strings.Index(rule, ":")+1:]
+			if code == "" || strings.HasPrefix(code, "@") || strings.HasSuffix(code, "@") {
+				return fmt.Errorf("直连规则分类无效: %s", rule)
+			}
+		}
+	}
+	return nil
+}
+
 // RenderConfig converts a profile config to the JSON consumed by trojan-go.
-func RenderConfig(c store.ProfileConfig) ([]byte, error) {
+// directSites are router bypass rules applied on top of the profile: when the
+// list is not empty the router is enabled so matching traffic skips the proxy.
+func RenderConfig(c store.ProfileConfig, directSites []string) ([]byte, error) {
 	c = NormalizeProfileConfig(c)
+	rules := store.NormalizeDirectSites(directSites)
+	if err := ValidateDirectRules(rules); err != nil {
+		return nil, err
+	}
 	cfg := wireConfig{
 		RunType:    "client",
 		LocalAddr:  c.LocalAddr,
@@ -138,18 +173,18 @@ func RenderConfig(c store.ProfileConfig) ([]byte, error) {
 			ALPN:           []string{"http/1.1"},
 		},
 		Mux:    wireToggle{Enabled: c.Mux},
-		Router: wireToggle{Enabled: c.Router},
+		Router: wireRouter{Enabled: c.Router || len(rules) > 0, Bypass: rules},
 	}
 	return json.MarshalIndent(cfg, "", "  ")
 }
 
 // WriteRuntimeConfig writes the active config to <dataDir>/runtime/active.json.
-func WriteRuntimeConfig(dataDir string, c store.ProfileConfig) (string, error) {
+func WriteRuntimeConfig(dataDir string, c store.ProfileConfig, directSites []string) (string, error) {
 	dir := filepath.Join(dataDir, "runtime")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("创建运行时目录失败: %w", err)
 	}
-	data, err := RenderConfig(c)
+	data, err := RenderConfig(c, directSites)
 	if err != nil {
 		return "", err
 	}

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -245,6 +246,7 @@ func (s *RuntimeService) ServiceShutdown() error {
 // SettingsService exposes global settings.
 type SettingsService struct {
 	store    *store.Store
+	manager  *trojan.Manager
 	hub      *trojan.LogHub
 	provider *update.Provider
 	app      *application.App
@@ -284,6 +286,9 @@ func (s *SettingsService) Save(input store.Settings) (store.Settings, error) {
 	if !strings.Contains(input.UpdateRepository, "/") {
 		return current, fmt.Errorf("更新仓库格式应为 owner/repo")
 	}
+	if err := trojan.ValidateDirectRules(input.DirectSites); err != nil {
+		return current, err
+	}
 
 	saved, err := s.store.SaveSettings(input)
 	if err != nil {
@@ -293,8 +298,21 @@ func (s *SettingsService) Save(input store.Settings) (store.Settings, error) {
 	if s.provider != nil {
 		s.provider.UpdateConfig(saved.UpdateRepository, saved.UpdateChannel == "prerelease")
 	}
+	if !slices.Equal(current.DirectSites, saved.DirectSites) {
+		s.restartIfRunning()
+	}
 	emit(s.app, "settings:changed", saved)
 	return saved, nil
+}
+
+// restartIfRunning applies routing changes to the live process.
+func (s *SettingsService) restartIfRunning() {
+	if s.manager == nil || s.manager.State().Status != "running" {
+		return
+	}
+	if _, err := s.manager.Restart(); err != nil {
+		s.hub.AddSystem("直连规则已保存，但重启 trojan-go 失败: " + err.Error())
+	}
 }
 
 // UpdateService exposes version information and the Wails updater.

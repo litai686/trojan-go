@@ -139,7 +139,11 @@ func (m *Manager) startLocked(p store.Profile) (store.RuntimeState, error) {
 		return m.State(), err
 	}
 
-	cfgPath, err := WriteRuntimeConfig(m.dataDir, cfg)
+	directSites := []string(nil)
+	if m.settings != nil {
+		directSites = m.settings().DirectSites
+	}
+	cfgPath, err := WriteRuntimeConfig(m.dataDir, cfg, directSites)
 	if err != nil {
 		m.setError(err.Error())
 		return m.State(), err

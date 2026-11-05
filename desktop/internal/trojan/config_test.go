@@ -81,7 +81,7 @@ func TestValidateProfileUniqueName(t *testing.T) {
 func TestRenderConfig(t *testing.T) {
 	p := validProfile()
 	p.Config.SNI = ""
-	data, err := RenderConfig(p.Config)
+	data, err := RenderConfig(p.Config, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,10 +105,45 @@ func TestRenderConfig(t *testing.T) {
 	}
 }
 
+func TestRenderConfigDirectSites(t *testing.T) {
+	p := validProfile()
+	p.Config.Router = false
+	data, err := RenderConfig(p.Config, []string{"https://www.baidu.com/s?wd=1", "1.2.3.0/24", " domain:qq.com "})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Router struct {
+			Enabled bool     `json:"enabled"`
+			Bypass  []string `json:"bypass"`
+		} `json:"router"`
+	}
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !got.Router.Enabled {
+		t.Fatal("router should be enabled when direct rules exist")
+	}
+	want := []string{"domain:www.baidu.com", "cidr:1.2.3.0/24", "domain:qq.com"}
+	if strings.Join(got.Router.Bypass, ",") != strings.Join(want, ",") {
+		t.Fatalf("bypass = %v, want %v", got.Router.Bypass, want)
+	}
+}
+
+func TestRenderConfigRejectsInvalidDirectRule(t *testing.T) {
+	p := validProfile()
+	if _, err := RenderConfig(p.Config, []string{"regexp:[unclosed"}); err == nil {
+		t.Fatal("expected invalid regex error")
+	}
+	if _, err := RenderConfig(p.Config, []string{"cidr:10.0.0.0"}); err == nil {
+		t.Fatal("expected invalid cidr error")
+	}
+}
+
 func TestWriteRuntimeConfigCreatesBackup(t *testing.T) {
 	dir := t.TempDir()
 	cfg := validProfile().Config
-	path, err := WriteRuntimeConfig(dir, cfg)
+	path, err := WriteRuntimeConfig(dir, cfg, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +151,7 @@ func TestWriteRuntimeConfigCreatesBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.LocalPort = 2080
-	if _, err := WriteRuntimeConfig(dir, cfg); err != nil {
+	if _, err := WriteRuntimeConfig(dir, cfg, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path + ".bak"); err != nil {

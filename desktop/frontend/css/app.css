@@ -1199,6 +1199,13 @@ td.mono {
   font-size: 12px;
 }
 
+.rules-textarea {
+  min-height: 190px;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
 .modal-actions {
   display: flex;
   justify-content: flex-end;

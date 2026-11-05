@@ -38,6 +38,9 @@ func main() {
 			fatal(err)
 		}
 	}
+	if err := syncManifest(*root, v); err != nil {
+		fatal(err)
+	}
 }
 
 func targetsFor(v string) []target {
@@ -52,6 +55,8 @@ func targetsFor(v string) []target {
 			path: filepath.Join("build", "windows", "info.json"),
 			edits: []replacement{
 				{regexp.MustCompile(`("file_version":\s*")[^"]*(")`), v},
+				{regexp.MustCompile(`("product_version":\s*")[^"]*(")`), v},
+				{regexp.MustCompile(`("FileVersion":\s*")[^"]*(")`), v},
 				{regexp.MustCompile(`("ProductVersion":\s*")[^"]*(")`), v},
 			},
 		},
@@ -70,6 +75,29 @@ func targetsFor(v string) []target {
 			},
 		},
 	}
+}
+
+var productIdentifierPattern = regexp.MustCompile(`(?m)^\s*productIdentifier:\s*"([^"]*)"`)
+
+// syncManifest rewrites the version of the application's assemblyIdentity in
+// the Windows manifest, leaving the Common-Controls dependency untouched.
+func syncManifest(root, version string) error {
+	configPath := filepath.Join("build", "config.yml")
+	config, err := os.ReadFile(filepath.Join(root, configPath))
+	if err != nil {
+		return err
+	}
+	match := productIdentifierPattern.FindSubmatch(config)
+	if match == nil {
+		return fmt.Errorf("%s: 未找到 productIdentifier", configPath)
+	}
+	identifier := regexp.QuoteMeta(string(match[1]))
+	return sync(root, target{
+		path: filepath.Join("build", "windows", "wails.exe.manifest"),
+		edits: []replacement{
+			{regexp.MustCompile(`(<assemblyIdentity type="win32" name="` + identifier + `" version=")[^"]*(")`), version},
+		},
+	})
 }
 
 func plistEdits(version string) []replacement {

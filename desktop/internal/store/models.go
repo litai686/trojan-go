@@ -27,14 +27,15 @@ type ProfileConfig struct {
 
 // Settings are global desktop application settings.
 type Settings struct {
-	AutoStart        bool   `json:"autoStart"`
-	AutoCheckUpdate  bool   `json:"autoCheckUpdate"`
-	MaxLogLines      int    `json:"maxLogLines"`
-	Theme            string `json:"theme"`
-	BinaryPath       string `json:"binaryPath"`
-	LastProfileID    string `json:"lastProfileId"`
-	UpdateChannel    string `json:"updateChannel"`
-	UpdateRepository string `json:"updateRepository"`
+	AutoStart        bool     `json:"autoStart"`
+	AutoCheckUpdate  bool     `json:"autoCheckUpdate"`
+	MaxLogLines      int      `json:"maxLogLines"`
+	Theme            string   `json:"theme"`
+	BinaryPath       string   `json:"binaryPath"`
+	LastProfileID    string   `json:"lastProfileId"`
+	UpdateChannel    string   `json:"updateChannel"`
+	UpdateRepository string   `json:"updateRepository"`
+	DirectSites      []string `json:"directSites"`
 }
 
 // RuntimeState describes the managed trojan-go process.

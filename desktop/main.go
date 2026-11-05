@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 
@@ -49,7 +50,7 @@ func main() {
 		Logger:      logger,
 		LogLevel:    slog.LevelInfo,
 		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(frontend.Assets),
+			Handler: noCacheAssets(application.AssetFileServerFS(frontend.Assets)),
 		},
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
@@ -99,7 +100,7 @@ func main() {
 
 	profileService := &ProfileService{store: st, manager: manager, app: app}
 	runtimeService := &RuntimeService{store: st, manager: manager, hub: hub, app: app}
-	settingsService := &SettingsService{store: st, hub: hub, provider: provider, app: app}
+	settingsService := &SettingsService{store: st, manager: manager, hub: hub, provider: provider, app: app}
 	updateService := &UpdateService{
 		app:        app,
 		store:      st,
@@ -156,6 +157,17 @@ func main() {
 	if err := app.Run(); err != nil {
 		logger.Error("应用退出", "error", err)
 	}
+}
+
+// noCacheAssets keeps WebView2 from reusing a cached copy of the embedded
+// frontend, so a rebuilt UI shows up as soon as the new version starts.
+func noCacheAssets(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
+		w.Header().Set("Pragma", "no-cache")
+		w.Header().Set("Expires", "0")
+		next.ServeHTTP(w, r)
+	})
 }
 
 func wantsVersion(args []string) bool {

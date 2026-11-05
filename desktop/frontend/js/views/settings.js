@@ -2,7 +2,6 @@ import { call, on } from "../api.js";
 import { state, setState } from "../store.js";
 import {
   el,
-  clear,
   toast,
   formatError,
   formatBytes,
@@ -39,9 +38,6 @@ export default async function settingsView(container) {
         el("h1", { class: "page-title", text: "设置" }),
         el("p", { class: "page-subtitle", text: "调整客户端行为、trojan-go 路径与更新策略。" }),
       ),
-      el("div", { class: "page-actions" },
-        el("button", { class: "btn primary", type: "button", on: { click: () => saveSettings() } }, "保存设置"),
-      ),
     ),
   );
 
@@ -55,26 +51,57 @@ export default async function settingsView(container) {
   );
   themeSelect.value = settings.theme || "system";
   themeSelect.addEventListener("change", async () => {
-    const previous = settings.theme || "system";
     const next = themeSelect.value;
     applyTheme(next);
     themeSelect.disabled = true;
-    try {
-      const saved = await call("main.SettingsService.SetTheme", next);
-      settings = saved;
-      setState({ settings: saved });
-      themeSelect.value = saved.theme || "system";
-    } catch (error) {
-      themeSelect.value = previous;
-      applyTheme(previous);
-      toast(formatError(error), "error");
-    } finally {
-      themeSelect.disabled = false;
+    const saved = await saveNow({ theme: next }, {
+      silent: true,
+      revert: () => {
+        themeSelect.value = settings.theme || "system";
+        applyTheme(settings.theme || "system");
+      },
+    });
+    themeSelect.value = saved.theme || "system";
+    applyTheme(saved.theme || "system");
+    themeSelect.disabled = false;
+  });
+
+  autoStartInput.addEventListener("change", () => saveNow({ autoStart: autoStartInput.checked }, {
+    silent: true,
+    revert: () => { autoStartInput.checked = !!settings.autoStart; },
+  }));
+  autoUpdateInput.addEventListener("change", () => saveNow({ autoCheckUpdate: autoUpdateInput.checked }, {
+    silent: true,
+    revert: () => { autoUpdateInput.checked = !!settings.autoCheckUpdate; },
+  }));
+  maxLogsInput.addEventListener("change", async () => {
+    const value = Number(maxLogsInput.value);
+    if (!Number.isFinite(value)) {
+      maxLogsInput.value = String(settings.maxLogLines || 2000);
+      return;
     }
+    const saved = await saveNow({ maxLogLines: value }, {
+      silent: true,
+      revert: () => { maxLogsInput.value = String(settings.maxLogLines || 2000); },
+    });
+    maxLogsInput.value = String(saved.maxLogLines || 2000);
   });
 
   const binaryInput = el("input", { type: "text", value: settings.binaryPath || "", placeholder: "留空自动查找 trojan-go" });
   const resolvedPath = el("div", { class: "readonly-path", text: info.binaryPath || "未找到 trojan-go 二进制" });
+  binaryInput.addEventListener("change", async () => {
+    const saved = await saveNow(
+      { binaryPath: binaryInput.value.trim() },
+      { revert: () => { binaryInput.value = settings.binaryPath || ""; } },
+    );
+    binaryInput.value = saved.binaryPath || "";
+    try {
+      const version = await call("main.UpdateService.VersionInfo");
+      resolvedPath.textContent = version?.binaryPath || "未找到 trojan-go 二进制";
+    } catch (error) {
+      console.warn("refresh binary info failed", error);
+    }
+  });
 
   function settingRow(title, desc, control) {
     return el("div", { class: "setting-row" },
@@ -90,7 +117,7 @@ export default async function settingsView(container) {
     el("div", { class: "card-head" },
       el("div", {},
         el("div", { class: "card-title", text: "通用" }),
-        el("div", { class: "card-subtitle", text: "启动行为、日志与外观" }),
+        el("div", { class: "card-subtitle", text: "启动行为、日志与外观，修改后即时生效" }),
       ),
     ),
     el("div", { class: "card-body" },
@@ -100,6 +127,69 @@ export default async function settingsView(container) {
       settingRow("主题", "深色、浅色或跟随系统", themeSelect),
     ),
   );
+
+  const directInput = el("textarea", {
+    class: "rules-textarea",
+    placeholder: "每行一条规则，例如\nbaidu.com\ndomain:qq.com\ncidr:10.0.0.0/8",
+  });
+  directInput.spellcheck = false;
+  directInput.value = (settings.directSites || []).join("\n");
+  const directCount = el("span", { class: "muted", text: "" });
+
+  const directCard = el("section", { class: "card" },
+    el("div", { class: "card-head" },
+      el("div", {},
+        el("div", { class: "card-title", text: "国内直连" }),
+        el("div", { class: "card-subtitle", text: "命中的网址不经过代理，直接连接" }),
+      ),
+      directCount,
+    ),
+    el("div", { class: "card-body stack" },
+      el("div", { class: "field" },
+        el("label", { text: "直连列表（每行一条）" }),
+        directInput,
+        el("div", { class: "hint", text: "直接填域名即可（如 baidu.com，同时匹配子域名）；也可使用 domain:、full:、keyword:、regexp:、cidr: 规则，或 geosite:cn / geoip:cn（需 trojan-go 同目录下的 geosite.dat / geoip.dat）。以 # 开头的行会被忽略。" }),
+      ),
+      el("div", { class: "row" },
+        el("button", { class: "btn primary small", type: "button", on: { click: () => saveDirect() } }, "保存"),
+        el("button", { class: "btn ghost small", type: "button", on: { click: () => clearDirect() } }, "清空"),
+      ),
+      el("div", { class: "hint-box", text: "保存后若代理正在运行，会自动重启使新规则生效。" }),
+    ),
+  );
+
+  function parseDirectSites(text) {
+    return String(text || "")
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith("#"));
+  }
+
+  function updateDirectCount() {
+    directCount.textContent = `${parseDirectSites(directInput.value).length} 条规则`;
+  }
+
+  function clearDirect() {
+    directInput.value = "";
+    updateDirectCount();
+  }
+
+  async function saveDirect() {
+    const saved = await saveNow(
+      { directSites: parseDirectSites(directInput.value) },
+      {
+        revert: () => {
+          directInput.value = (settings.directSites || []).join("\n");
+          updateDirectCount();
+        },
+      },
+    );
+    directInput.value = (saved.directSites || []).join("\n");
+    updateDirectCount();
+  }
+
+  directInput.addEventListener("input", updateDirectCount);
+  updateDirectCount();
 
   const binaryCard = el("section", { class: "card" },
     el("div", { class: "card-head" },
@@ -206,6 +296,7 @@ export default async function settingsView(container) {
   container.append(
     el("div", { class: "settings-stack" },
       generalCard,
+      directCard,
       binaryCard,
       updateCard,
       aboutCard,
@@ -323,24 +414,24 @@ export default async function settingsView(container) {
     }
   }
 
-  async function saveSettings() {
-    const payload = {
-      ...settings,
-      autoStart: autoStartInput.checked,
-      autoCheckUpdate: autoUpdateInput.checked,
-      maxLogLines: Number(maxLogsInput.value),
-      theme: themeSelect.value,
-      binaryPath: binaryInput.value.trim(),
-    };
-    try {
-      const saved = await call("main.SettingsService.Save", payload);
-      settings = saved;
-      setState({ settings: saved });
-      applyTheme(saved.theme);
-      toast("设置已保存", "success");
-    } catch (error) {
-      toast(formatError(error), "error", 5200);
-    }
+  let saving = Promise.resolve();
+
+  function saveNow(patch, { silent = false, revert } = {}) {
+    saving = saving
+      .then(() => call("main.SettingsService.Save", { ...settings, ...patch }))
+      .then((saved) => {
+        settings = saved;
+        setState({ settings: saved });
+        applyTheme(saved.theme || "system");
+        if (!silent) toast("设置已保存", "success");
+        return saved;
+      })
+      .catch((error) => {
+        toast(formatError(error), "error", 5200);
+        if (typeof revert === "function") revert();
+        return settings;
+      });
+    return saving;
   }
 
   async function copyDiagnostics() {

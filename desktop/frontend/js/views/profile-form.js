@@ -89,7 +89,9 @@ export default async function profileFormView(container, params) {
 
   const muxInput = el("input", { type: "checkbox", checked: initial.mux });
   const verifyInput = el("input", { type: "checkbox", checked: initial.verifyTls });
-  const routerInput = el("input", { type: "checkbox", checked: initial.router });
+  // Routing is driven by the direct-site list in settings; the profile keeps
+  // the stored flag so configs written by older versions keep working.
+  let routerEnabled = Boolean(initial.router);
 
   const fields = new Map();
 
@@ -158,7 +160,7 @@ export default async function profileFormView(container, params) {
         localAddr: localAddrInput.value.trim(),
         localPort: Number(localPortInput.value),
         mux: muxInput.checked,
-        router: routerInput.checked,
+        router: routerEnabled,
         verifyTls: verifyInput.checked,
         logLevel: Number(logLevelSelect.value),
       },
@@ -172,7 +174,7 @@ export default async function profileFormView(container, params) {
   for (const input of [nameInput, serverInput, serverPortInput, passwordInput, sniInput, localAddrInput, localPortInput]) {
     input.addEventListener("input", checkDirty);
   }
-  for (const input of [muxInput, verifyInput, routerInput, logLevelSelect]) {
+  for (const input of [muxInput, verifyInput, logLevelSelect]) {
     input.addEventListener("change", checkDirty);
   }
 
@@ -218,13 +220,8 @@ export default async function profileFormView(container, params) {
             el("span", { class: "check-desc", text: "默认关闭；开启后可校验服务器证书" }),
           ),
         ),
-        el("label", { class: "check" }, routerInput,
-          el("span", { class: "check-text" },
-            el("span", { class: "check-title", text: "路由分流" }),
-            el("span", { class: "check-desc", text: "需要 geoip.dat / geosite.dat" }),
-          ),
-        ),
       ),
+      el("div", { class: "hint", text: "路由分流由「设置 → 国内直连」统一管理，此处无需配置；使用 geosite:/geoip: 规则时需要同目录下的 geosite.dat / geoip.dat。" }),
     ),
   );
 
@@ -274,7 +271,7 @@ export default async function profileFormView(container, params) {
     localPortInput.value = String(cfg.localPort || 1080);
     muxInput.checked = !!cfg.mux;
     verifyInput.checked = !!cfg.verifyTls;
-    routerInput.checked = !!cfg.router;
+    routerEnabled = Boolean(cfg.router);
     logLevelSelect.value = String(cfg.logLevel ?? 1);
     validate();
     dirty = true;
