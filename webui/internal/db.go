@@ -138,6 +138,27 @@ func OpenDB(path string) (*sql.DB, error) {
 	return db, nil
 }
 
+// OpenDBReadOnly opens an existing database without changing journal mode or
+// schema, so a control command can read the management token while the daemon
+// keeps the writable connection open.
+func OpenDBReadOnly(path string) (*sql.DB, error) {
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	for _, pragma := range []string{
+		"PRAGMA busy_timeout = 5000;",
+		"PRAGMA query_only = ON;",
+	} {
+		if _, err := db.Exec(pragma); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("%s: %w", pragma, err)
+		}
+	}
+	return db, nil
+}
+
 func InitServerDB(db *sql.DB) (*InitResult, error) {
 	if _, err := db.Exec(serverSchema); err != nil {
 		return nil, err

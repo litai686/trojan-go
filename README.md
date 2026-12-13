@@ -79,6 +79,18 @@ Trojan-Go 服务端兼容所有原 Trojan 客户端，如 Igniter、ShadowRocket
 ./trojan-go server -reset-token
 ```
 
+后台运行（关闭终端窗口不影响，Windows 下无需额外服务安装）：
+
+```shell
+./trojan-go client start
+./trojan-go client status
+./trojan-go client stop
+```
+
+`server` 同样支持 `start` / `stop` / `status`。后台模式把 stdout/stderr 写入 `<data-dir>/<client|server>/daemon.log`，PID 信息写入同目录 `daemon.json`；`stop` 默认只通过本地管理端优雅停止，管理端不可用（例如 `-no-web` 或进程无响应）时需要显式加 `-force` 才会强制结束进程树。`stop` / `status` 需要与 `start` 使用相同的 `-data-dir`。
+
+后台进程随当前用户会话运行，注销或重启后不会自动拉起；需要开机自启可配合计划任务。
+
 `-web-listen` 绑定非回环地址即可远程访问，仅打印安全警告；建议放在 HTTPS 反向代理后。服务端 Web 端需要 `-tags full` 构建。
 
 ### 2. easy 模式（无配置文件）

@@ -1,6 +1,7 @@
 package client
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -25,6 +27,9 @@ type App struct {
 	hub     *shared.Hub
 	store   *Store
 	runtime *Runtime
+
+	quitOnce sync.Once
+	quit     chan struct{}
 }
 
 func runClient(dataDir, listen string, showToken, resetToken bool, token string, noWeb, open bool) error {
@@ -72,7 +77,7 @@ func runClient(dataDir, listen string, showToken, resetToken bool, token string,
 	}
 	logs := shared.NewLogStore(db)
 	defer logs.Close()
-	app := &App{dataDir: dataDir, db: db, auth: auth, logs: logs, hub: shared.NewHub(), store: &Store{db: db}}
+	app := &App{dataDir: dataDir, db: db, auth: auth, logs: logs, hub: shared.NewHub(), store: &Store{db: db}, quit: make(chan struct{})}
 	app.runtime = &Runtime{app: app, state: shared.RuntimeState{Status: "stopped"}}
 	logs.StartRetention(settings.LogRetentionDays)
 	profiles, err := app.store.Profiles()
@@ -88,7 +93,10 @@ func runClient(dataDir, listen string, showToken, resetToken bool, token string,
 		}
 		sig := make(chan os.Signal, 1)
 		signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-		<-sig
+		select {
+		case <-sig:
+		case <-app.quit:
+		}
 		app.runtime.Shutdown()
 		return nil
 	}
@@ -126,9 +134,16 @@ func runClient(dataDir, listen string, showToken, resetToken bool, token string,
 	}
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	<-sig
+	select {
+	case <-sig:
+	case <-app.quit:
+	}
 	app.runtime.Shutdown()
-	_ = srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		_ = srv.Close()
+	}
 	return nil
 }
 
@@ -151,6 +166,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("/api/v1/session", a.auth.Session)
 	mux.HandleFunc("/api/v1/events", a.handleEvents)
 	mux.HandleFunc("/api/v1/rpc", a.handleRPC)
+	mux.HandleFunc("/api/v1/shutdown", a.handleShutdown)
 	mux.HandleFunc("/", a.handleStatic)
 	return mux
 }
@@ -201,6 +217,32 @@ func (a *App) handleEvents(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+}
+
+// RequestShutdown asks the main goroutine to stop the core and the HTTP
+// server. It is safe to call more than once.
+func (a *App) RequestShutdown() {
+	if a.quit == nil {
+		return
+	}
+	a.quitOnce.Do(func() { close(a.quit) })
+}
+
+func (a *App) handleShutdown(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		shared.WriteError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if !a.auth.Authenticate(r) {
+		shared.WriteError(w, http.StatusUnauthorized, "未登录")
+		return
+	}
+	if err := a.auth.CSRF(r); err != nil {
+		shared.WriteError(w, http.StatusForbidden, err.Error())
+		return
+	}
+	shared.WriteJSON(w, http.StatusOK, map[string]interface{}{"status": "shutting down", "pid": os.Getpid()})
+	a.RequestShutdown()
 }
 
 func (a *App) handleRPC(w http.ResponseWriter, r *http.Request) {

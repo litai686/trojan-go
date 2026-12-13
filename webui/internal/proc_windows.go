@@ -6,9 +6,12 @@ package internal
 import (
 	"os/exec"
 	"strconv"
+	"syscall"
 )
 
-func ConfigureCommand(cmd *exec.Cmd) {}
+func ConfigureCommand(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
+}
 
 func TerminateProcess(cmd *exec.Cmd) error {
 	if cmd == nil || cmd.Process == nil {

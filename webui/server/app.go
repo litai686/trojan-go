@@ -33,6 +33,9 @@ type App struct {
 	logs    *shared.LogStore
 	hub     *shared.Hub
 	core    *Core
+
+	quitOnce sync.Once
+	quit     chan struct{}
 }
 
 type Core struct {
@@ -90,7 +93,7 @@ func runServer(dataDir, listen string, showToken, resetToken bool, token string,
 	}
 	logs := shared.NewLogStore(db)
 	defer logs.Close()
-	app := &App{dataDir: dataDir, db: db, store: &Store{db: db}, auth: auth, logs: logs, hub: shared.NewHub()}
+	app := &App{dataDir: dataDir, db: db, store: &Store{db: db}, auth: auth, logs: logs, hub: shared.NewHub(), quit: make(chan struct{})}
 	app.core = &Core{app: app, state: shared.RuntimeState{Status: "stopped"}}
 	cfg, err := app.store.Config()
 	if err != nil {
@@ -104,7 +107,10 @@ func runServer(dataDir, listen string, showToken, resetToken bool, token string,
 		a := app
 		sig := make(chan os.Signal, 1)
 		signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-		<-sig
+		select {
+		case <-sig:
+		case <-app.quit:
+		}
 		a.core.Stop()
 		return nil
 	}
@@ -139,10 +145,15 @@ func runServer(dataDir, listen string, showToken, resetToken bool, token string,
 	}()
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	<-sig
+	select {
+	case <-sig:
+	case <-app.quit:
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_ = srv.Shutdown(ctx)
+	if err := srv.Shutdown(ctx); err != nil {
+		_ = srv.Close()
+	}
 	app.core.Stop()
 	return nil
 }
@@ -165,8 +176,27 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("/api/v1/logs", a.protected(a.handleLogs))
 	mux.HandleFunc("/api/v1/logs/", a.protected(a.handleLogsAction))
 	mux.HandleFunc("/api/v1/token/rotate", a.protected(a.handleTokenRotate))
+	mux.HandleFunc("/api/v1/shutdown", a.protected(a.handleShutdown))
 	mux.HandleFunc("/", a.handleStatic)
 	return mux
+}
+
+// RequestShutdown asks the main goroutine to stop the core and the HTTP
+// server. It is safe to call more than once.
+func (a *App) RequestShutdown() {
+	if a.quit == nil {
+		return
+	}
+	a.quitOnce.Do(func() { close(a.quit) })
+}
+
+func (a *App) handleShutdown(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		shared.WriteError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	shared.WriteJSON(w, http.StatusOK, map[string]interface{}{"status": "shutting down", "pid": os.Getpid()})
+	a.RequestShutdown()
 }
 
 func (a *App) protected(fn http.HandlerFunc) http.HandlerFunc {

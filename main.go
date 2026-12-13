@@ -20,8 +20,14 @@ func printUsage() {
 	fmt.Fprintf(out, `Trojan-Go %s
 
 Usage:
-  trojan-go server [flags]   启动服务端：代理服务 + Web 管理端
-  trojan-go client [flags]   启动客户端：本地代理 + Web 管理端
+  trojan-go server [flags]   前台启动服务端：代理服务 + Web 管理端
+  trojan-go server start     后台启动服务端，关闭终端不影响
+  trojan-go server stop      停止后台服务端
+  trojan-go server status    查看后台服务端状态
+  trojan-go client [flags]   前台启动客户端：本地代理 + Web 管理端
+  trojan-go client start     后台启动客户端，关闭终端不影响
+  trojan-go client stop      停止后台客户端
+  trojan-go client status    查看后台客户端状态
 
 Legacy modes (no Web management):
   trojan-go -server [flags]  简易服务端模式
