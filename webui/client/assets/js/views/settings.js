@@ -8,6 +8,7 @@ import {
   formatDate,
   applyTheme,
   copyText,
+  setBusy,
 } from "../ui.js";
 
 export default async function settingsView(container) {
@@ -136,6 +137,7 @@ export default async function settingsView(container) {
   directInput.value = (settings.directSites || []).join("\n");
   const directCount = el("span", { class: "muted", text: "" });
 
+  const saveDirectBtn = el("button", { class: "btn primary small", type: "button", on: { click: () => saveDirect() } }, "保存");
   const directCard = el("section", { class: "card" },
     el("div", { class: "card-head" },
       el("div", {},
@@ -151,7 +153,7 @@ export default async function settingsView(container) {
         el("div", { class: "hint", text: "直接填域名即可（如 baidu.com，同时匹配子域名）；也可使用 domain:、full:、keyword:、regexp:、cidr: 规则，或 geosite:cn / geoip:cn（需 trojan-go 同目录下的 geosite.dat / geoip.dat）。以 # 开头的行会被忽略。" }),
       ),
       el("div", { class: "row" },
-        el("button", { class: "btn primary small", type: "button", on: { click: () => saveDirect() } }, "保存"),
+        saveDirectBtn,
         el("button", { class: "btn ghost small", type: "button", on: { click: () => clearDirect() } }, "清空"),
       ),
       el("div", { class: "hint-box", text: "保存后若代理正在运行，会自动重启使新规则生效。" }),
@@ -175,17 +177,37 @@ export default async function settingsView(container) {
   }
 
   async function saveDirect() {
-    const saved = await saveNow(
-      { directSites: parseDirectSites(directInput.value) },
-      {
-        revert: () => {
-          directInput.value = (settings.directSites || []).join("\n");
-          updateDirectCount();
+    const desired = parseDirectSites(directInput.value);
+    const before = JSON.stringify(settings.directSites || []);
+    setBusy(saveDirectBtn, true, "保存中…");
+    try {
+      const saved = await saveNow(
+        { directSites: desired },
+        {
+          silent: true,
+          throwOnError: true,
+          revert: () => {
+            directInput.value = (settings.directSites || []).join("\n");
+            updateDirectCount();
+          },
         },
-      },
-    );
-    directInput.value = (saved.directSites || []).join("\n");
-    updateDirectCount();
+      );
+      directInput.value = (saved.directSites || []).join("\n");
+      updateDirectCount();
+      const changed = JSON.stringify(saved.directSites || []) !== before;
+      if (changed && state.runtime?.status === "running") {
+        toast("直连规则已保存，正在重启代理…", "info", 2600);
+        const next = await call("main.RuntimeService.Restart");
+        setState({ runtime: next });
+        toast("直连规则已保存，代理已重启", "success", 5200);
+      } else {
+        toast("直连规则已保存", "success");
+      }
+    } catch (error) {
+      toast(formatError(error), "error", 5200);
+    } finally {
+      setBusy(saveDirectBtn, false);
+    }
   }
 
   directInput.addEventListener("input", updateDirectCount);
@@ -416,8 +438,8 @@ export default async function settingsView(container) {
 
   let saving = Promise.resolve();
 
-  function saveNow(patch, { silent = false, revert } = {}) {
-    saving = saving
+  function saveNow(patch, { silent = false, revert, throwOnError = false } = {}) {
+    const request = saving
       .then(() => call("main.SettingsService.Save", { ...settings, ...patch }))
       .then((saved) => {
         settings = saved;
@@ -427,11 +449,13 @@ export default async function settingsView(container) {
         return saved;
       })
       .catch((error) => {
-        toast(formatError(error), "error", 5200);
+        if (!throwOnError) toast(formatError(error), "error", 5200);
         if (typeof revert === "function") revert();
+        if (throwOnError) throw error;
         return settings;
       });
-    return saving;
+    saving = request.catch(() => settings);
+    return request;
   }
 
   async function copyDiagnostics() {

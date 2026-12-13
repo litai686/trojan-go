@@ -133,7 +133,6 @@ func (m *Runtime) Activate(profileID string) (shared.RuntimeState, error) {
 	go m.read(stderr, "stderr")
 	go func() {
 		err := cmd.Wait()
-		close(done)
 		m.mu.Lock()
 		m.cmd = nil
 		status := "stopped"
@@ -148,6 +147,7 @@ func (m *Runtime) Activate(profileID string) (shared.RuntimeState, error) {
 		s := m.state
 		m.mu.Unlock()
 		m.app.hub.Broadcast("runtime:state", s)
+		close(done)
 	}()
 	return m.State(), nil
 }
@@ -174,6 +174,9 @@ func (m *Runtime) Stop() (shared.RuntimeState, error) {
 	done := m.done
 	m.mu.Unlock()
 	if cmd == nil {
+		if done != nil {
+			<-done
+		}
 		return m.State(), nil
 	}
 	m.emit("stopping", "")

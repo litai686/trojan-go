@@ -6,6 +6,7 @@ import (
 	"os"
 	"runtime"
 	"strconv"
+	"strings"
 
 	"github.com/p4gefau1t/trojan-go/version"
 	shared "github.com/p4gefau1t/trojan-go/webui/internal"
@@ -150,7 +151,7 @@ func (a *App) dispatch(method string, args []json.RawMessage) (interface{}, erro
 func (a *App) versionInfo() shared.VersionInfo {
 	exe, _ := os.Executable()
 	return shared.VersionInfo{
-		AppVersion:    version.Version,
+		AppVersion:    strings.TrimPrefix(version.Version, "v"),
 		TrojanVersion: version.Version,
 		GoVersion:     runtime.Version(),
 		Platform:      runtime.GOOS + "/" + runtime.GOARCH,

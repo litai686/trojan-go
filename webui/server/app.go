@@ -308,7 +308,6 @@ func (c *Core) Start() (shared.RuntimeState, error) {
 	go c.readPipe(stderr, "stderr")
 	go func() {
 		err := cmd.Wait()
-		close(done)
 		c.mu.Lock()
 		c.cmd = nil
 		if c.conn != nil {
@@ -326,6 +325,7 @@ func (c *Core) Start() (shared.RuntimeState, error) {
 		state := c.state
 		c.mu.Unlock()
 		c.app.hub.Broadcast("runtime:state", state)
+		close(done)
 	}()
 	return c.State(), nil
 }
@@ -336,6 +336,9 @@ func (c *Core) Stop() {
 	done := c.done
 	c.mu.Unlock()
 	if cmd == nil {
+		if done != nil {
+			<-done
+		}
 		return
 	}
 	c.setState("stopping", "")
