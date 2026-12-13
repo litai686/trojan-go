@@ -229,6 +229,30 @@ func (s *Server) checkKeyPairLoop(checkRate time.Duration, keyPath string, certP
 	}
 }
 
+func loadKeyPairFromPEM(certPEM, keyPEM, password string) (*tls.Certificate, error) {
+	keyBytes := []byte(keyPEM)
+	if password != "" {
+		block, _ := pem.Decode(keyBytes)
+		if block == nil {
+			return nil, common.NewError("failed to decode key pem")
+		}
+		decrypted, err := x509.DecryptPEMBlock(block, []byte(password))
+		if err != nil {
+			return nil, common.NewError("failed to decrypt key").Base(err)
+		}
+		keyBytes = pem.EncodeToMemory(&pem.Block{Type: block.Type, Bytes: decrypted})
+	}
+	pair, err := tls.X509KeyPair([]byte(certPEM), keyBytes)
+	if err != nil {
+		return nil, common.NewError("failed to load inline key pair").Base(err)
+	}
+	pair.Leaf, err = x509.ParseCertificate(pair.Certificate[0])
+	if err != nil {
+		return nil, common.NewError("failed to parse inline leaf certificate").Base(err)
+	}
+	return &pair, nil
+}
+
 func loadKeyPair(keyPath string, certPath string, password string) (*tls.Certificate, error) {
 	if password != "" {
 		keyFile, err := ioutil.ReadFile(keyPath)
@@ -306,9 +330,19 @@ func NewServer(ctx context.Context, underlay tunnel.Server) (*Server, error) {
 		}
 	}
 
-	keyPair, err := loadKeyPair(cfg.TLS.KeyPath, cfg.TLS.CertPath, cfg.TLS.KeyPassword)
+	inline := cfg.TLS.CertPEM != "" || cfg.TLS.KeyPEM != ""
+	var keyPair *tls.Certificate
+	var err error
+	if inline {
+		if cfg.TLS.CertPEM == "" || cfg.TLS.KeyPEM == "" {
+			return nil, common.NewError("tls cert_pem and key_pem must both be set")
+		}
+		keyPair, err = loadKeyPairFromPEM(cfg.TLS.CertPEM, cfg.TLS.KeyPEM, cfg.TLS.KeyPassword)
+	} else {
+		keyPair, err = loadKeyPair(cfg.TLS.KeyPath, cfg.TLS.CertPath, cfg.TLS.KeyPassword)
+	}
 	if err != nil {
-		return nil, common.NewError("tls failed to load key pair")
+		return nil, common.NewError("tls failed to load key pair").Base(err)
 	}
 
 	var keyLogger io.WriteCloser
@@ -376,7 +410,7 @@ func NewServer(ctx context.Context, underlay tunnel.Server) (*Server, error) {
 	}
 
 	go server.acceptLoop()
-	if cfg.TLS.CertCheckRate > 0 {
+	if !inline && cfg.TLS.CertCheckRate > 0 {
 		go server.checkKeyPairLoop(
 			time.Second*time.Duration(cfg.TLS.CertCheckRate),
 			cfg.TLS.KeyPath,

@@ -31,6 +31,7 @@ type User struct {
 
 	hash        string
 	ipTable     sync.Map
+	ipLock      sync.Mutex
 	ipNum       int32
 	maxIPNum    int
 	limiterLock sync.RWMutex
@@ -48,43 +49,45 @@ func (u *User) Close() error {
 }
 
 func (u *User) AddIP(ip string) bool {
-	if u.maxIPNum <= 0 {
+	u.ipLock.Lock()
+	defer u.ipLock.Unlock()
+	if _, found := u.ipTable.Load(ip); found {
 		return true
 	}
-	_, found := u.ipTable.Load(ip)
-	if found {
-		return true
-	}
-	if int(u.ipNum)+1 > u.maxIPNum {
+	if u.maxIPNum > 0 && int(u.ipNum)+1 > u.maxIPNum {
 		return false
 	}
 	u.ipTable.Store(ip, true)
-	atomic.AddInt32(&u.ipNum, 1)
+	u.ipNum++
 	return true
 }
 
 func (u *User) DelIP(ip string) bool {
-	if u.maxIPNum <= 0 {
-		return true
-	}
-	_, found := u.ipTable.Load(ip)
-	if !found {
+	u.ipLock.Lock()
+	defer u.ipLock.Unlock()
+	if _, found := u.ipTable.Load(ip); !found {
 		return false
 	}
 	u.ipTable.Delete(ip)
-	atomic.AddInt32(&u.ipNum, -1)
+	u.ipNum--
 	return true
 }
 
 func (u *User) GetIP() int {
+	u.ipLock.Lock()
+	defer u.ipLock.Unlock()
 	return int(u.ipNum)
 }
 
 func (u *User) SetIPLimit(n int) {
+	u.ipLock.Lock()
 	u.maxIPNum = n
+	u.ipLock.Unlock()
 }
 
 func (u *User) GetIPLimit() int {
+	u.ipLock.Lock()
+	defer u.ipLock.Unlock()
 	return u.maxIPNum
 }
 

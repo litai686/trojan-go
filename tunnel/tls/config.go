@@ -39,16 +39,20 @@ type TLSConfig struct {
 	Fingerprint          string   `json:"fingerprint" yaml:"fingerprint"`
 	KeyLogPath           string   `json:"key_log" yaml:"key-log"`
 	CertCheckRate        int      `json:"cert_check_rate" yaml:"cert-check-rate"`
+	CertPEM              string   `json:"cert_pem" yaml:"cert-pem"`
+	KeyPEM               string   `json:"key_pem" yaml:"key-pem"`
+	VerifySkipExpiry     bool     `json:"verify_skip_expiry" yaml:"verify-skip-expiry"`
 }
 
 func init() {
 	config.RegisterConfigCreator(Name, func() interface{} {
 		return &Config{
 			TLS: TLSConfig{
-				Verify:         true,
-				VerifyHostName: true,
-				Fingerprint:    "",
-				ALPN:           []string{"http/1.1"},
+				Verify:           true,
+				VerifyHostName:   true,
+				VerifySkipExpiry: true,
+				Fingerprint:      "",
+				ALPN:             []string{"http/1.1"},
 			},
 		}
 	})

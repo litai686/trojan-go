@@ -42,7 +42,7 @@ func TestMemoryAuth(t *testing.T) {
 
 	user.AddIP("1234")
 	user.AddIP("5678")
-	if user.GetIP() != 0 {
+	if user.GetIP() != 2 {
 		t.Fatal("GetIP")
 	}
 

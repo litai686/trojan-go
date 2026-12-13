@@ -1,6 +1,6 @@
 # Trojan-Go [![Go Report Card](https://goreportcard.com/badge/github.com/p4gefau1t/trojan-go)](https://goreportcard.com/report/github.com/p4gefau1t/trojan-go) [![Downloads](https://img.shields.io/github/downloads/p4gefau1t/trojan-go/total?label=downloads&logo=github&style=flat-square)](https://img.shields.io/github/downloads/p4gefau1t/trojan-go/total?label=downloads&logo=github&style=flat-square)
 
-使用 Go 实现的完整 Trojan 代理，兼容原版 Trojan 协议及配置文件格式。安全、高效、轻巧、易用。
+使用 Go 实现的完整 Trojan 代理，兼容原版 Trojan 协议。当前版本内置 SQLite 配置/日志与 Web 管理端，同时保留 easy 模式和 URL 模式。安全、高效、轻巧、易用。
 
 Trojan-Go 支持[多路复用](#多路复用)提升并发性能；使用[路由模块](#路由模块)实现国内外分流；支持 [CDN 流量中转](#Websocket)(基于 WebSocket over TLS)；支持使用 AEAD 对 Trojan 流量进行[二次加密](#aead-加密)(基于 Shadowsocks AEAD)；支持可插拔的[传输层插件](#传输层插件)，允许替换 TLS，使用其他加密隧道传输 Trojan 协议流量。
 
@@ -45,54 +45,59 @@ Trojan-Go 服务端兼容所有原 Trojan 客户端，如 Igniter、ShadowRocket
 
 ## 使用方法
 
-1. 快速启动服务端和客户端（简易模式）
+> 当前版本已移除 `-config` 启动模式。运行代理请使用 easy 模式或 `-url`；需要 Web 管理端时使用 `server` / `client` 子命令。
 
-    - 服务端
+### 1. 内嵌 Web 管理端
 
-        ```shell
-        sudo ./trojan-go -server -remote 127.0.0.1:80 -local 0.0.0.0:443 -key ./your_key.key -cert ./your_cert.crt -password your_password
-        ```
+服务端：
 
-    - 客户端
+```shell
+./trojan-go server
+```
 
-        ```shell
-        ./trojan-go -client -remote example.com:443 -local 127.0.0.1:1080 -password your_password
-        ```
+客户端：
 
-2. 使用配置文件启动客户端 / 服务端 / 透明代理 / 中继（一般模式）
+```shell
+./trojan-go client
+```
 
-    ```shell
-    ./trojan-go -config config.json
-    ```
+默认行为：
 
-3. 使用 URL 启动客户端（格式参见文档）
+- 服务端管理页面：`http://127.0.0.1:8090/`；客户端管理页面：`http://127.0.0.1:8091/`。
+- 数据目录：`~/.trojan-go/server` / `~/.trojan-go/client`；可用 `-data-dir` 或环境变量 `TROJAN_GO_DATA_DIR` 覆盖。
+- 首次启动自动创建 SQLite、随机 token 和默认服务端客户端用户；token/密码只打印一次。
+- 服务端配置、证书、用户、日志全部存 SQLite；未上传证书时核心状态为 `waiting_cert`。
+- 客户端直接复用 desktop 前端，profiles/settings/token/logs 存 SQLite。
+- 两端日志均写入 SQLite，默认保留 7 天。
 
-    ```shell
-    ./trojan-go -url 'trojan-go://password@cloudflare.com/?type=ws&path=%2Fpath&host=your-site.com'
-    ```
+常用参数：
 
-4. 使用 Docker 部署
+```shell
+./trojan-go server -data-dir /path/to/data -web-listen 0.0.0.0:8090
+./trojan-go client -show-token
+./trojan-go server -reset-token
+```
 
-    ```shell
-    docker run \
-        --name trojan-go \
-        -d \
-        -v /etc/trojan-go/:/etc/trojan-go \
-        --network host \
-        p4gefau1t/trojan-go
-    ```
+`-web-listen` 绑定非回环地址即可远程访问，仅打印安全警告；建议放在 HTTPS 反向代理后。服务端 Web 端需要 `-tags full` 构建。
 
-   或者
+### 2. easy 模式（无配置文件）
 
-    ```shell
-    docker run \
-        --name trojan-go \
-        -d \
-        -v /path/to/host/config:/path/in/container \
-        --network host \
-        p4gefau1t/trojan-go \
-        /path/in/container/config.json
-    ```
+`-server` / `-client` 是全局 flag，不是子命令；handler 在内存生成 JSON 并直接启动核心，不读取配置文件，也不启动 Web 管理端。
+
+```shell
+# 服务端
+sudo ./trojan-go -server -remote 127.0.0.1:80 -local 0.0.0.0:443 -key ./your_key.key -cert ./your_cert.crt -password your_password
+# 客户端
+./trojan-go -client -remote example.com:443 -local 127.0.0.1:1080 -password your_password
+```
+
+默认值：client 本地 `127.0.0.1:1080`；server 本地 `0.0.0.0:443`、回退 `127.0.0.1:80`、`cert=server.crt`、`key=server.key`；`-password` 必填。
+
+### 3. 使用 URL 启动客户端
+
+```shell
+./trojan-go -url 'trojan-go://password@cloudflare.com/?type=ws&path=%2Fpath&host=your-site.com'
+```
 
 ## 特性
 
@@ -112,7 +117,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=mips go build -tags "client" -trimpath -ldflags 
 
 ### 易用
 
-配置文件格式与原版 Trojan 兼容，但做了大幅简化，未指定的字段会被赋予默认值，由此可以更方便地部署服务端和客户端。以下是一个简单例子，完整的配置文件可以参见[这里](https://p4gefau1t.github.io/trojan-go)。
+以下配置文件示例仅用于说明核心配置字段；当前 CLI 已移除 `-config` 启动模式，实际启动请使用 easy 模式、`-url` 或 `server` / `client` 子命令。未指定的字段会被赋予默认值。
 
 服务端配置文件 `server.json`：
 
@@ -272,49 +277,48 @@ Trojan-Go 支持可插拔的传输层插件，并支持 Shadowsocks [SIP003](htt
 
 ## 构建
 
-> 请确保 Go 版本 >= 1.14
+> Go 版本以 `go.mod` 为准（当前 1.26）。SQLite 使用纯 Go 驱动，构建和测试请使用 `CGO_ENABLED=0`。
 
-使用 `build.sh` 进行编译（默认同时打包本机桌面客户端；`--no-desktop` 可只编译 trojan-go）：
+`build.sh` 只编译 `trojan-go` 二进制，不包含桌面客户端打包、zip 或 Wails：
 
 ```shell
 git clone https://github.com/p4gefau1t/trojan-go.git
 cd trojan-go
-./build.sh
-sudo ./build.sh --install #安装可执行文件到 /usr/local/bin，可选
+./build.sh                 # 当前平台，默认 -tags full
+./build.sh --all           # linux/darwin/windows 常用平台
+./build.sh --target linux-arm64,darwin-arm64
+./build.sh --tags full     # 自定义标签
+./build.sh --clean         # 清理 build/
+sudo ./build.sh --install  # 安装本机产物到 /usr/local/bin
 ```
 
-Windows 没有 bash 时，可在 cmd / PowerShell 中直接运行 `build.cmd`（会自动调用 Git Bash）：
+产物位于 `build/<os>-<arch>/trojan-go[.exe]`。Windows 可在 cmd / PowerShell 中运行 `build.cmd`（自动调用 Git Bash）：
 
 ```bat
 build.cmd
 build.cmd --target windows-amd64
 ```
 
-或者使用 Go 自行编译：
+也可以直接使用 Go 编译：
 
 ```shell
-go build -tags "full"
+CGO_ENABLED=0 go build -tags "full" -trimpath -ldflags "-s -w -buildid=" -o build/trojan-go .
 ```
 
-Go 支持通过设置环境变量进行交叉编译，例如：
-
-编译适用于 64 位 Windows 操作系统的可执行文件：
+交叉编译示例：
 
 ```shell
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags "full"
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags "full" -trimpath -ldflags "-s -w -buildid=" -o build/trojan-go-linux-amd64 .
+CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -tags "full" -trimpath -ldflags "-s -w -buildid=" -o build/trojan-go-darwin-arm64 .
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags "full" -trimpath -ldflags "-s -w -buildid=" -o build/trojan-go-windows-amd64.exe .
 ```
 
-编译适用于 Apple Silicon 的可执行文件：
+### 构建标签
 
-```shell
-CGO_ENABLED=0 GOOS=macos GOARCH=arm64 go build -tags "full"
-```
-
-编译适用于 64 位 Linux 操作系统的可执行文件：
-
-```shell
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags "full"
-```
+- `full`：默认，包含核心、API、SQLite 与 Web 管理端。
+- `web`：包含 Web 管理端；服务端实时统计还需要 `api` + `sqlite`。
+- `mini`：不含 Web；服务端 Web 功能不完整。
+- `client` / `server`：仅构建对应角色，可配合 `web` 使用。
 
 ## 致谢
 

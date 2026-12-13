@@ -22,20 +22,21 @@ import (
 
 // Client is a tls client
 type Client struct {
-	verify        bool
-	sni           string
-	ca            *x509.CertPool
-	cipher        []uint16
-	sessionTicket bool
-	reuseSession  bool
-	fingerprint   string
-	helloID       utls.ClientHelloID
-	keyLogger     io.WriteCloser
-	underlay      tunnel.Client
-	sessionCache  tls.ClientSessionCache
-	uSessionCache utls.ClientSessionCache
-	tlsConfig     *tls.Config
-	uTLSConfig    *utls.Config
+	verify           bool
+	verifySkipExpiry bool
+	sni              string
+	ca               *x509.CertPool
+	cipher           []uint16
+	sessionTicket    bool
+	reuseSession     bool
+	fingerprint      string
+	helloID          utls.ClientHelloID
+	keyLogger        io.WriteCloser
+	underlay         tunnel.Client
+	sessionCache     tls.ClientSessionCache
+	uSessionCache    utls.ClientSessionCache
+	tlsConfig        *tls.Config
+	uTLSConfig       *utls.Config
 }
 
 func (c *Client) Close() error {
@@ -110,15 +111,16 @@ func NewClient(ctx context.Context, underlay tunnel.Client) (*Client, error) {
 	}
 
 	client := &Client{
-		underlay:      underlay,
-		verify:        cfg.TLS.Verify,
-		sni:           cfg.TLS.SNI,
-		cipher:        fingerprint.ParseCipher(strings.Split(cfg.TLS.Cipher, ":")),
-		sessionTicket: cfg.TLS.ReuseSession,
-		fingerprint:   cfg.TLS.Fingerprint,
-		helloID:       helloID,
-		sessionCache:  tls.NewLRUClientSessionCache(32),
-		uSessionCache: utls.NewLRUClientSessionCache(32),
+		underlay:         underlay,
+		verify:           cfg.TLS.Verify,
+		verifySkipExpiry: cfg.TLS.VerifySkipExpiry,
+		sni:              cfg.TLS.SNI,
+		cipher:           fingerprint.ParseCipher(strings.Split(cfg.TLS.Cipher, ":")),
+		sessionTicket:    cfg.TLS.ReuseSession,
+		fingerprint:      cfg.TLS.Fingerprint,
+		helloID:          helloID,
+		sessionCache:     tls.NewLRUClientSessionCache(32),
+		uSessionCache:    utls.NewLRUClientSessionCache(32),
 	}
 
 	if cfg.TLS.CertPath != "" {
@@ -174,7 +176,60 @@ func NewClient(ctx context.Context, underlay tunnel.Client) (*Client, error) {
 		KeyLogWriter:       client.keyLogger,
 		ClientSessionCache: client.uSessionCache,
 	}
+	if client.verify && client.verifySkipExpiry {
+		// Verify the chain and hostname manually so an expired certificate does
+		// not fail the handshake. InsecureSkipVerify disables the standard
+		// verification; the callbacks below must reject every other mismatch.
+		client.tlsConfig.InsecureSkipVerify = true
+		client.tlsConfig.VerifyConnection = func(state tls.ConnectionState) error {
+			return verifyPeerCertificates(state.PeerCertificates, client.ca, client.sni)
+		}
+		client.uTLSConfig.InsecureSkipVerify = true
+		client.uTLSConfig.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
+			return verifyRawPeerCertificates(rawCerts, client.ca, client.sni)
+		}
+	}
 
 	log.Debug("tls client created")
 	return client, nil
+}
+
+func verifyRawPeerCertificates(rawCerts [][]byte, roots *x509.CertPool, dnsName string) error {
+	peerCerts := make([]*x509.Certificate, 0, len(rawCerts))
+	for _, raw := range rawCerts {
+		cert, err := x509.ParseCertificate(raw)
+		if err != nil {
+			return common.NewError("failed to parse peer certificate").Base(err)
+		}
+		peerCerts = append(peerCerts, cert)
+	}
+	return verifyPeerCertificates(peerCerts, roots, dnsName)
+}
+
+func verifyPeerCertificates(peerCerts []*x509.Certificate, roots *x509.CertPool, dnsName string) error {
+	if len(peerCerts) == 0 {
+		return common.NewError("no peer certificates")
+	}
+	leaf := peerCerts[0]
+	verifyTime := time.Now()
+	if verifyTime.After(leaf.NotAfter) {
+		// Verify the chain at a time when the leaf was still valid, so only the
+		// leaf's NotAfter is ignored. NotBefore and every other check still apply.
+		verifyTime = leaf.NotAfter.Add(-time.Second)
+	}
+	intermediates := x509.NewCertPool()
+	for _, cert := range peerCerts[1:] {
+		intermediates.AddCert(cert)
+	}
+	_, err := leaf.Verify(x509.VerifyOptions{
+		Roots:         roots,
+		Intermediates: intermediates,
+		DNSName:       dnsName,
+		CurrentTime:   verifyTime,
+		KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	})
+	if err != nil {
+		return common.NewError("failed to verify peer certificate").Base(err)
+	}
+	return nil
 }
