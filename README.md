@@ -68,6 +68,7 @@ Trojan-Go 服务端兼容所有原 Trojan 客户端，如 Igniter、ShadowRocket
 - 首次启动自动创建 SQLite、随机 token 和默认服务端客户端用户；token/密码只打印一次。
 - 服务端配置、证书、用户、日志全部存 SQLite；未上传证书时核心状态为 `waiting_cert`。
 - 客户端直接复用 desktop 前端，profiles/settings/token/logs 存 SQLite。
+- 客户端检测到已保存配置时默认自动启动上次使用的配置（无记录时使用最近更新的配置），可在设置中关闭。
 - 两端日志均写入 SQLite，默认保留 7 天。
 
 常用参数：

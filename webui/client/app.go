@@ -75,9 +75,14 @@ func runClient(dataDir, listen string, showToken, resetToken bool, token string,
 	app := &App{dataDir: dataDir, db: db, auth: auth, logs: logs, hub: shared.NewHub(), store: &Store{db: db}}
 	app.runtime = &Runtime{app: app, state: shared.RuntimeState{Status: "stopped"}}
 	logs.StartRetention(settings.LogRetentionDays)
+	profiles, err := app.store.Profiles()
+	if err != nil {
+		return err
+	}
+	autoStartID := startupProfileID(settings, profiles)
 	if noWeb {
-		if settings.AutoStart && settings.LastProfileID != "" {
-			if _, err := app.runtime.Activate(settings.LastProfileID); err != nil {
+		if autoStartID != "" {
+			if _, err := app.runtime.Activate(autoStartID); err != nil {
 				log.Error(err)
 			}
 		}
@@ -112,9 +117,11 @@ func runClient(dataDir, listen string, showToken, resetToken bool, token string,
 			log.Error(err)
 		}
 	}()
-	if settings.AutoStart && settings.LastProfileID != "" {
+	if autoStartID != "" {
 		go func() {
-			_, _ = app.runtime.Activate(settings.LastProfileID)
+			if _, err := app.runtime.Activate(autoStartID); err != nil {
+				log.Error(err)
+			}
 		}()
 	}
 	sig := make(chan os.Signal, 1)
@@ -123,6 +130,18 @@ func runClient(dataDir, listen string, showToken, resetToken bool, token string,
 	app.runtime.Shutdown()
 	_ = srv.Close()
 	return nil
+}
+
+func startupProfileID(settings shared.Settings, profiles []shared.Profile) string {
+	if !settings.AutoStart || len(profiles) == 0 {
+		return ""
+	}
+	for _, profile := range profiles {
+		if profile.ID == settings.LastProfileID {
+			return profile.ID
+		}
+	}
+	return profiles[0].ID
 }
 
 func (a *App) routes() http.Handler {

@@ -23,6 +23,8 @@ const (
 	MetaSchema     = "schema_version"
 	MetaActiveCert = "active_cert_id"
 	MetaBootstrap  = "bootstrap_user_created"
+
+	MetaAutoStartMigrated = "auto_start_default_migrated"
 )
 
 const serverSchema = `
@@ -171,6 +173,9 @@ func InitClientDB(db *sql.DB) (*InitResult, error) {
 	if err := ensureClientConfig(db); err != nil {
 		return nil, err
 	}
+	if err := enableDefaultAutoStart(db); err != nil {
+		return nil, err
+	}
 	token, generated, err := ensureMeta(db, MetaToken, 32)
 	if err != nil {
 		return nil, err
@@ -215,6 +220,23 @@ func ensureClientConfig(db *sql.DB) error {
 	}
 	_, err = db.Exec("INSERT INTO client_config(id,json,updated_at) VALUES(1,?,?)", string(data), time.Now().UnixMilli())
 	return err
+}
+
+func enableDefaultAutoStart(db *sql.DB) error {
+	if _, err := GetMeta(db, MetaAutoStartMigrated); err == nil {
+		return nil
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	settings, err := LoadSettings(db)
+	if err != nil {
+		return err
+	}
+	settings.AutoStart = true
+	if _, err := SaveSettings(db, settings); err != nil {
+		return err
+	}
+	return SetMeta(db, MetaAutoStartMigrated, "1")
 }
 
 func ensureMeta(db *sql.DB, key string, size int) (string, bool, error) {
@@ -333,6 +355,7 @@ var defaultDirectSites = []string{
 
 func DefaultSettings() Settings {
 	return Settings{
+		AutoStart:        true,
 		AutoCheckUpdate:  true,
 		MaxLogLines:      2000,
 		Theme:            "system",

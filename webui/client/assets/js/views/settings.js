@@ -122,7 +122,7 @@ export default async function settingsView(container) {
       ),
     ),
     el("div", { class: "card-body" },
-      settingRow("启动时激活上次配置", "桌面端启动后自动启动上一次使用的配置", autoStartInput),
+      settingRow("启动时自动启动代理", "客户端启动后自动启动上次使用的配置；没有记录时使用最近更新的配置", autoStartInput),
       settingRow("启动时检查更新", "启动后自动查询 GitHub Releases", autoUpdateInput),
       settingRow("日志缓冲行数", "保存在内存中的最大日志条数（100 - 20000）", maxLogsInput),
       settingRow("主题", "深色、浅色或跟随系统", themeSelect),
