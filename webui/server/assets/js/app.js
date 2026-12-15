@@ -9,6 +9,13 @@ const api = async (path, options = {}) => {
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
   return data;
 };
+document.getElementById('logout')?.addEventListener('click', async (event) => {
+  event.preventDefault();
+  try {
+    await fetch('/api/v1/auth/logout', { method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+  } catch (_) {}
+  location.href = '/login';
+});
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtBytes = (n) => { n = Number(n || 0); const u = ['B','KB','MB','GB','TB']; let i = 0; while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; } return `${n.toFixed(i ? 1 : 0)} ${u[i]}`; };
 

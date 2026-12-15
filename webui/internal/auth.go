@@ -1,8 +1,6 @@
 package internal
 
 import (
-	"crypto/hmac"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
@@ -12,16 +10,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
-const (
-	cookieVersion = "v1"
-	cookieTTL     = 12 * time.Hour
-)
+const sessionCookieMaxAge = 10 * 365 * 24 * 60 * 60
 
 type Auth struct {
 	DB     *sql.DB
@@ -55,7 +49,17 @@ func (a *Auth) SetToken(value string) error {
 	if strings.TrimSpace(value) == "" {
 		return errors.New("token 不能为空")
 	}
-	return SetMeta(a.DB, MetaToken, value)
+	current, err := a.Token()
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if err := SetMeta(a.DB, MetaToken, value); err != nil {
+		return err
+	}
+	if current == value {
+		return nil
+	}
+	return a.clearSessions()
 }
 
 func (a *Auth) Rotate() (string, error) {
@@ -67,13 +71,29 @@ func (a *Auth) Rotate() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := SetMeta(a.DB, MetaToken, token); err != nil {
+	tx, err := a.DB.Begin()
+	if err != nil {
 		return "", err
 	}
-	if err := SetMeta(a.DB, MetaSession, session); err != nil {
+	defer tx.Rollback()
+	if _, err := tx.Exec("INSERT INTO web_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", MetaToken, token); err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec("INSERT INTO web_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", MetaSession, session); err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec("DELETE FROM web_sessions"); err != nil {
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
 		return "", err
 	}
 	return token, nil
+}
+
+func (a *Auth) clearSessions() error {
+	_, err := a.DB.Exec("DELETE FROM web_sessions")
+	return err
 }
 
 func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
@@ -104,7 +124,7 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.clearFailure(ip)
-	if err := a.setCookie(w, r); err != nil {
+	if err := a.createSession(w, r); err != nil {
 		WriteError(w, http.StatusInternalServerError, "创建会话失败")
 		return
 	}
@@ -112,11 +132,17 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Auth) Logout(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(a.Cookie); err == nil && c.Value != "" {
+		_, _ = a.DB.Exec("DELETE FROM web_sessions WHERE token_hash=?", hashSession(c.Value))
+	}
 	http.SetCookie(w, &http.Cookie{
-		Name:   a.Cookie,
-		Value:  "",
-		Path:   "/",
-		MaxAge: -1,
+		Name:     a.Cookie,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		SameSite: http.SameSiteStrictMode,
+		Secure:   requestIsSecure(r),
 	})
 	WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -137,7 +163,8 @@ func (a *Auth) Authenticate(r *http.Request) bool {
 	if err != nil || c.Value == "" {
 		return false
 	}
-	if _, ok := a.parseCookie(c.Value); !ok {
+	var exists int
+	if err := a.DB.QueryRow("SELECT 1 FROM web_sessions WHERE token_hash=?", hashSession(c.Value)).Scan(&exists); err != nil {
 		return false
 	}
 	return true
@@ -166,55 +193,29 @@ func (a *Auth) CSRF(r *http.Request) error {
 	return nil
 }
 
-func (a *Auth) setCookie(w http.ResponseWriter, r *http.Request) error {
-	key, err := GetMeta(a.DB, MetaSession)
-	if err != nil || key == "" {
-		return errors.New("session key missing")
-	}
-	nonce := make([]byte, 16)
-	if _, err := rand.Read(nonce); err != nil {
+func (a *Auth) createSession(w http.ResponseWriter, r *http.Request) error {
+	id, err := RandomToken(32)
+	if err != nil {
 		return err
 	}
-	exp := time.Now().Add(cookieTTL).Unix()
-	nonceText := base64.RawURLEncoding.EncodeToString(nonce)
-	payload := strings.Join([]string{cookieVersion, strconv.FormatInt(exp, 10), nonceText}, ".")
-	sig := sign(key, payload)
+	if _, err := a.DB.Exec("INSERT INTO web_sessions(token_hash,created_at) VALUES(?,?)", hashSession(id), time.Now().UnixMilli()); err != nil {
+		return err
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     a.Cookie,
-		Value:    payload + "." + sig,
+		Value:    id,
 		Path:     "/",
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
 		Secure:   requestIsSecure(r),
-		MaxAge:   int(cookieTTL.Seconds()),
+		MaxAge:   sessionCookieMaxAge,
 	})
 	return nil
 }
 
-func (a *Auth) parseCookie(value string) (int64, bool) {
-	parts := strings.Split(value, ".")
-	if len(parts) != 4 || parts[0] != cookieVersion {
-		return 0, false
-	}
-	exp, err := strconv.ParseInt(parts[1], 10, 64)
-	if err != nil || time.Now().Unix() > exp {
-		return 0, false
-	}
-	key, err := GetMeta(a.DB, MetaSession)
-	if err != nil || key == "" {
-		return 0, false
-	}
-	expected := sign(key, strings.Join(parts[:3], "."))
-	if subtle.ConstantTimeCompare([]byte(expected), []byte(parts[3])) != 1 {
-		return 0, false
-	}
-	return exp, true
-}
-
-func sign(key, payload string) string {
-	mac := hmac.New(sha256.New, []byte(key))
-	mac.Write([]byte(payload))
-	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+func hashSession(id string) string {
+	sum := sha256.Sum256([]byte(id))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
 func requestIsSecure(r *http.Request) bool {

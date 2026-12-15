@@ -107,4 +107,19 @@ async function bootstrap() {
   }
 }
 
+function bindLogout() {
+  const link = document.getElementById("logout");
+  if (!link) return;
+  link.addEventListener("click", async (event) => {
+    event.preventDefault();
+    try {
+      await fetch("/api/v1/auth/logout", { method: "POST", headers: { "X-Requested-With": "XMLHttpRequest" } });
+    } catch (error) {
+      console.warn("logout failed:", error);
+    }
+    location.href = "/login";
+  });
+}
+
+bindLogout();
 bootstrap();

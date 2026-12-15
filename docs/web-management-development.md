@@ -269,6 +269,11 @@ CREATE TABLE IF NOT EXISTS web_meta (
   value TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS web_sessions (
+  token_hash TEXT PRIMARY KEY,      -- 会话 token 的 SHA-256 哈希
+  created_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   username TEXT NOT NULL,
@@ -308,7 +313,7 @@ CREATE INDEX IF NOT EXISTS logs_ts ON logs(ts);
 |---|---|
 | `schema_version` | schema 版本 |
 | `web_token` | 管理端登录 token |
-| `session_key` | 会话 Cookie HMAC 密钥 |
+| `session_key` | 会话密钥（token 轮换时一并更新） |
 | `active_cert_id` | 当前激活证书 |
 | `bootstrap_user_created` | 是否已生成首次引导用户 |
 
@@ -332,6 +337,11 @@ CREATE TABLE IF NOT EXISTS profiles (
 CREATE TABLE IF NOT EXISTS web_meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS web_sessions (
+  token_hash TEXT PRIMARY KEY,      -- 会话 token 的 SHA-256 哈希
+  created_at INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS logs (
@@ -488,14 +498,15 @@ CREATE INDEX IF NOT EXISTS logs_ts ON logs(ts);
 4. 成功设置 Cookie：
 
 ```text
-Set-Cookie: tg_<mode>_session=v1.<expUnix>.<nonce>.<HMAC-SHA256>; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200
+Set-Cookie: tg_<mode>_session=<sessionToken>; HttpOnly; SameSite=Strict; Path=/; Max-Age=315360000
 ```
 
-- HMAC key 为 `web_meta.session_key`。
+- 会话 token 为 32 字节随机值，DB 的 `web_sessions` 只保存其 SHA-256 哈希。
+- 登录会话永不过期（服务端不做过期校验；浏览器可能将超长 `Max-Age` 截断到 400 天），只有主动退出或生成新 token 才会失效。
 - HTTPS 或受信反代 `X-Forwarded-Proto=https` 时加 `Secure`。
-- `POST /api/v1/auth/logout` 清 Cookie。
+- `POST /api/v1/auth/logout` 删除当前会话记录并清 Cookie，不影响其他设备会话。
 - 脚本可使用 `Authorization: Bearer <token>`；该路径免 CSRF，但仍受限流和审计。
-- token 轮换同时轮换 session key，旧会话全部失效。
+- token 轮换（`-reset-token` 或 `/api/v1/token/rotate`）清空全部会话并同步轮换 session key；`-token` 设置不同 token 时同样清空全部会话。旧会话全部失效。
 
 ### 6.3 CSRF 与限流
 
@@ -776,7 +787,7 @@ X-Requested-With: XMLHttpRequest
 {"error": "配置不存在: xxx"}
 ```
 
-业务错误统一 HTTP 200 + `error`，仅未登录/会话过期使用 401。
+业务错误统一 HTTP 200 + `error`，仅未登录/会话失效使用 401。
 
 必须实现的方法：
 
@@ -985,7 +996,7 @@ CGO_ENABLED=0 go test ./...
 
 | 包 | 必须覆盖 |
 |---|---|
-| `webui/internal/auth` | token 比较、Cookie 签名/过期/篡改、限流、401 |
+| `webui/internal/auth` | token 比较、持久会话、退出/轮换失效、会话 token 哈希存储、限流、401 |
 | `webui/internal/logstore` | 批量写、游标分页、级别/关键字/时间过滤、7 天清理、并发 |
 | `webui/internal/loghub` | 环形缓冲、SSE 批量、清空、并发 |
 | `webui/server/db` | 建表、WAL、默认值、迁移、token/session/bootstrap |
