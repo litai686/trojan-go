@@ -81,6 +81,7 @@ func main() {
 		if os.Args[1] == "server" || os.Args[1] == "client" {
 			log.Fatal("当前构建未包含 Web 管理端，请使用 -tags full 重新构建")
 		}
+		log.Fatalf("未知命令 %q，可用命令: server、client（查看帮助: trojan-go -h）", os.Args[1])
 	}
 	flag.Parse()
 	if *helpAll {
