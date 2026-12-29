@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -77,6 +78,20 @@ func (u *User) GetIP() int {
 	u.ipLock.Lock()
 	defer u.ipLock.Unlock()
 	return int(u.ipNum)
+}
+
+func (u *User) GetIPList() []string {
+	u.ipLock.Lock()
+	defer u.ipLock.Unlock()
+	ips := make([]string, 0, u.ipNum)
+	u.ipTable.Range(func(key, _ interface{}) bool {
+		if ip, ok := key.(string); ok {
+			ips = append(ips, ip)
+		}
+		return true
+	})
+	sort.Strings(ips)
+	return ips
 }
 
 func (u *User) SetIPLimit(n int) {

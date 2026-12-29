@@ -1,19 +1,64 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
   <title>Trojan-Go Server 登录</title>
   <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/theme.js"></script>
 </head>
 <body class="login-page">
-  <form id="login-form">
-    <h1>Trojan-Go Server</h1>
-    <p>请输入管理 token</p>
-    <input id="token" type="password" autocomplete="current-password" placeholder="token" autofocus>
-    <button type="submit">登录</button>
-    <p id="error" class="error"></p>
-  </form>
-  <script src="/js/login.js"></script>
+  <button class="btn ghost icon login-theme-toggle" id="theme-toggle" type="button" title="切换主题" aria-label="切换主题">
+    <span class="icon icon-moon" aria-hidden="true"><svg viewBox="0 0 24 24" width="17" height="17"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></span>
+    <span class="icon icon-sun" aria-hidden="true"><svg viewBox="0 0 24 24" width="17" height="17"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></span>
+  </button>
+
+  <div class="login-mesh" aria-hidden="true">
+    <span class="login-glow login-glow-a"></span>
+    <span class="login-glow login-glow-b"></span>
+  </div>
+
+  <main class="login-shell">
+    <form id="login-form" class="login-card" novalidate>
+      <div class="login-brand">
+        <div class="brand-mark brand-mark-lg" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="38" height="38">
+            <defs>
+              <linearGradient id="brandGradient" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#5b9bff"/>
+                <stop offset="1" stop-color="#22c7a9"/>
+              </linearGradient>
+            </defs>
+            <path d="M16 3 27 8v8c0 6.2-4.4 10.7-11 13C9.4 26.7 5 22.2 5 16V8l11-5Z" fill="url(#brandGradient)" opacity=".18"/>
+            <path d="M16 3 27 8v8c0 6.2-4.4 10.7-11 13C9.4 26.7 5 22.2 5 16V8l11-5Z" fill="none" stroke="url(#brandGradient)" stroke-width="1.6"/>
+            <path d="M16 10v7.5" stroke="#8fb8ff" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="16" cy="21.5" r="1.5" fill="#8fb8ff"/>
+          </svg>
+        </div>
+        <h1>Trojan-Go Server</h1>
+        <p class="login-sub">输入管理 Token 登录服务端控制台</p>
+      </div>
+
+      <div class="field">
+        <label for="token">管理 Token</label>
+        <div class="password-wrap">
+          <input id="token" name="token" type="password" autocomplete="current-password" placeholder="粘贴或输入 Token" autofocus required>
+          <button type="button" class="btn ghost icon password-toggle" id="toggle-token" aria-label="显示 Token" title="显示 Token">
+            <span class="icon icon-eye" aria-hidden="true"><svg viewBox="0 0 24 24" width="17" height="17"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></span>
+            <span class="icon icon-eye-off" aria-hidden="true"><svg viewBox="0 0 24 24" width="17" height="17"><path d="M3 3l18 18M10.6 5.2A9.8 9.8 0 0 1 12 5c6.4 0 10 7 10 7a17.7 17.7 0 0 1-3.2 4.2M6.3 6.3A17.6 17.6 0 0 0 2 12s3.6 7 10 7c1.5 0 2.9-.4 4.1-1M9.9 9.9a3 3 0 0 0 4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          </button>
+        </div>
+      </div>
+
+      <p id="error" class="form-error" role="alert"></p>
+
+      <button type="submit" class="btn primary lg block" id="submit-btn">登录</button>
+
+      <p class="login-hint">Token 保存在服务端数据库中，可通过 <code>trojan-go server -show-token</code> 查看</p>
+    </form>
+  </main>
+
+  <script type="module" src="/js/login.js"></script>
 </body>
 </html>

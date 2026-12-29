@@ -26,6 +26,7 @@ type IPRecorder interface {
 	AddIP(string) bool
 	DelIP(string) bool
 	GetIP() int
+	GetIPList() []string
 	SetIPLimit(int)
 	GetIPLimit() int
 }

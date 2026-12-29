@@ -80,9 +80,9 @@ func (c *Core) SetUser(op service.SetUsersRequest_Operation, hash string, ipLimi
 		return err
 	}
 	status := &service.UserStatus{
-		User:       &service.User{Hash: hash},
-		IpLimit:    int32(ipLimit),
-		SpeedLimit: &service.Speed{DownloadSpeed: down, UploadSpeed: up},
+		User:         &service.User{Hash: hash},
+		IpLimit:      int32(ipLimit),
+		SpeedLimit:   &service.Speed{DownloadSpeed: down, UploadSpeed: up},
 		TrafficTotal: traffic,
 	}
 	if err := stream.Send(&service.SetUsersRequest{Operation: op, Status: status}); err != nil {
@@ -101,6 +101,35 @@ func (c *Core) AddUser(client shared.Client) error {
 
 func (c *Core) ModifyUser(hash string, ipLimit int, up, down uint64) error {
 	return c.SetUser(service.SetUsersRequest_Modify, hash, ipLimit, up, down, nil)
+}
+
+func (c *Core) ChangeUser(oldHash, newHash string) error {
+	clients, err := c.app.store.Clients()
+	if err != nil {
+		return err
+	}
+	var target *shared.Client
+	for i := range clients {
+		if clients[i].Hash == newHash {
+			target = &clients[i]
+			break
+		}
+	}
+	if target == nil {
+		return errors.New("客户端不存在: " + newHash)
+	}
+	if c.grpcClient() == nil {
+		return nil
+	}
+	_ = c.DeleteUser(oldHash)
+	traffic := &service.Traffic{
+		DownloadTraffic: uint64(max(target.Download, 0)),
+		UploadTraffic:   uint64(max(target.Upload, 0)),
+	}
+	if err := c.SetUser(service.SetUsersRequest_Add, newHash, target.IPLimit, target.SpeedLimitUp, target.SpeedLimitDown, traffic); err != nil {
+		return err
+	}
+	return c.SetUser(service.SetUsersRequest_Modify, newHash, target.IPLimit, target.SpeedLimitUp, target.SpeedLimitDown, traffic)
 }
 
 func (c *Core) DeleteUser(hash string) error {

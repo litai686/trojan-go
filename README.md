@@ -1,6 +1,6 @@
 # Trojan-Go [![Go Report Card](https://goreportcard.com/badge/github.com/p4gefau1t/trojan-go)](https://goreportcard.com/report/github.com/p4gefau1t/trojan-go) [![Downloads](https://img.shields.io/github/downloads/p4gefau1t/trojan-go/total?label=downloads&logo=github&style=flat-square)](https://img.shields.io/github/downloads/p4gefau1t/trojan-go/total?label=downloads&logo=github&style=flat-square)
 
-使用 Go 实现的完整 Trojan 代理，兼容原版 Trojan 协议。当前版本内置 SQLite 配置/日志与 Web 管理端，同时保留 easy 模式和 URL 模式。安全、高效、轻巧、易用。
+使用 Go 实现的完整 Trojan 代理，兼容原版 Trojan 协议。当前版本内置 SQLite 配置、按天磁盘日志与 Web 管理端，同时保留 easy 模式和 URL 模式。安全、高效、轻巧、易用。
 
 Trojan-Go 支持[多路复用](#多路复用)提升并发性能；使用[路由模块](#路由模块)实现国内外分流；支持 [CDN 流量中转](#Websocket)(基于 WebSocket over TLS)；支持使用 AEAD 对 Trojan 流量进行[二次加密](#aead-加密)(基于 Shadowsocks AEAD)；支持可插拔的[传输层插件](#传输层插件)，允许替换 TLS，使用其他加密隧道传输 Trojan 协议流量。
 
@@ -66,10 +66,10 @@ Trojan-Go 服务端兼容所有原 Trojan 客户端，如 Igniter、ShadowRocket
 - 服务端管理页面：`http://127.0.0.1:8090/`；客户端管理页面：`http://127.0.0.1:8091/`。
 - 数据目录：`~/.trojan-go/server` / `~/.trojan-go/client`；可用 `-data-dir` 或环境变量 `TROJAN_GO_DATA_DIR` 覆盖。
 - 首次启动自动创建 SQLite、随机 token 和默认服务端客户端用户；token/密码只打印一次。
-- 服务端配置、证书、用户、日志全部存 SQLite；未上传证书时核心状态为 `waiting_cert`。
-- 客户端直接复用 desktop 前端，profiles/settings/token/logs 存 SQLite。
+- 服务端配置、证书、用户存 SQLite；未上传证书时核心状态为 `waiting_cert`。
+- 客户端直接复用 desktop 前端，profiles/settings/token 存 SQLite。
 - 客户端检测到已保存配置时默认自动启动上次使用的配置（无记录时使用最近更新的配置），可在设置中关闭。
-- 两端日志均写入 SQLite，默认保留 7 天。
+- 两端日志均按天写入数据库同目录的 `logs/` 文件夹（`YYYY-MM-DD.log`，自动创建），默认保留 1 天，可在后台设置中调整，按小时自动清理。
 
 常用参数：
 

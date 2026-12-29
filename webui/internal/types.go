@@ -41,19 +41,20 @@ type CertificateSummary struct {
 }
 
 type Client struct {
-	Hash           string `json:"hash"`
-	Username       string `json:"username"`
-	Quota          int64  `json:"quota"`
-	Download       int64  `json:"download"`
-	Upload         int64  `json:"upload"`
-	SpeedDown      uint64 `json:"speedDown"`
-	SpeedUp        uint64 `json:"speedUp"`
-	IPCurrent      int    `json:"ipCurrent"`
-	IPLimit        int    `json:"ipLimit"`
-	SpeedLimitDown uint64 `json:"speedLimitDown"`
-	SpeedLimitUp   uint64 `json:"speedLimitUp"`
-	Online         bool   `json:"online"`
-	Note           string `json:"note"`
+	Hash           string   `json:"hash"`
+	Username       string   `json:"username"`
+	Quota          int64    `json:"quota"`
+	Download       int64    `json:"download"`
+	Upload         int64    `json:"upload"`
+	SpeedDown      uint64   `json:"speedDown"`
+	SpeedUp        uint64   `json:"speedUp"`
+	IPCurrent      int      `json:"ipCurrent"`
+	IPLimit        int      `json:"ipLimit"`
+	IPList         []string `json:"ipList"`
+	SpeedLimitDown uint64   `json:"speedLimitDown"`
+	SpeedLimitUp   uint64   `json:"speedLimitUp"`
+	Online         bool     `json:"online"`
+	Note           string   `json:"note"`
 }
 
 type ClientInput struct {

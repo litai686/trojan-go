@@ -92,6 +92,13 @@ func (c *InboundConn) Auth() error {
 	if err != nil {
 		return common.NewError("failed to parse host:" + c.Conn.RemoteAddr().String()).Base(err)
 	}
+	if parsed := net.ParseIP(ip); parsed != nil {
+		if v4 := parsed.To4(); v4 != nil {
+			ip = v4.String()
+		} else {
+			ip = parsed.String()
+		}
+	}
 
 	c.ip = ip
 	ok := user.AddIP(ip)

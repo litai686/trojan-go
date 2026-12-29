@@ -186,11 +186,53 @@ func (a *Auth) CSRF(r *http.Request) error {
 	}
 	if origin := r.Header.Get("Origin"); origin != "" {
 		u, err := url.Parse(origin)
-		if err != nil || !strings.EqualFold(u.Host, r.Host) {
+		if err != nil || !originAllowed(u.Host, r) {
 			return errors.New("origin mismatch")
 		}
 	}
 	return nil
+}
+
+func originAllowed(originHost string, r *http.Request) bool {
+	candidates := []string{r.Host}
+	if isLoopback(r.RemoteAddr) {
+		if forwarded := r.Header.Get("X-Forwarded-Host"); forwarded != "" {
+			if i := strings.IndexByte(forwarded, ','); i >= 0 {
+				forwarded = forwarded[:i]
+			}
+			if host := strings.TrimSpace(forwarded); host != "" {
+				candidates = append(candidates, host)
+			}
+		}
+	}
+	for _, host := range candidates {
+		if hostEquivalent(originHost, host) {
+			return true
+		}
+	}
+	return false
+}
+
+func hostEquivalent(a, b string) bool {
+	if strings.EqualFold(a, b) {
+		return true
+	}
+	aHost, aPort := splitHostPortLoose(a)
+	bHost, bPort := splitHostPortLoose(b)
+	if !strings.EqualFold(aHost, bHost) {
+		return false
+	}
+	if aPort == "" || bPort == "" {
+		return true
+	}
+	return aPort == bPort
+}
+
+func splitHostPortLoose(host string) (string, string) {
+	if h, p, err := net.SplitHostPort(host); err == nil {
+		return strings.Trim(h, "[]"), p
+	}
+	return strings.Trim(host, "[]"), ""
 }
 
 func (a *Auth) createSession(w http.ResponseWriter, r *http.Request) error {

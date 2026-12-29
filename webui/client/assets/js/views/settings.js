@@ -45,6 +45,7 @@ export default async function settingsView(container) {
   const autoStartInput = el("input", { type: "checkbox", checked: !!settings.autoStart });
   const autoUpdateInput = el("input", { type: "checkbox", checked: !!settings.autoCheckUpdate });
   const maxLogsInput = el("input", { type: "number", min: "100", max: "20000", value: String(settings.maxLogLines || 2000) });
+  const logRetentionInput = el("input", { type: "number", min: "1", max: "365", value: String(settings.logRetentionDays || 1) });
   const themeSelect = el("select", {},
     el("option", { value: "system", text: "跟随系统" }),
     el("option", { value: "dark", text: "深色" }),
@@ -87,6 +88,19 @@ export default async function settingsView(container) {
     });
     maxLogsInput.value = String(saved.maxLogLines || 2000);
   });
+  logRetentionInput.addEventListener("change", async () => {
+    const value = Number(logRetentionInput.value);
+    if (!Number.isInteger(value) || value < 1 || value > 365) {
+      logRetentionInput.value = String(settings.logRetentionDays || 1);
+      toast("日志保留天数必须为 1-365 的整数", "error");
+      return;
+    }
+    const saved = await saveNow({ logRetentionDays: value }, {
+      silent: true,
+      revert: () => { logRetentionInput.value = String(settings.logRetentionDays || 1); },
+    });
+    logRetentionInput.value = String(saved.logRetentionDays || 1);
+  });
 
   const binaryInput = el("input", { type: "text", value: settings.binaryPath || "", placeholder: "留空自动查找 trojan-go" });
   const resolvedPath = el("div", { class: "readonly-path", text: info.binaryPath || "未找到 trojan-go 二进制" });
@@ -124,7 +138,8 @@ export default async function settingsView(container) {
     el("div", { class: "card-body" },
       settingRow("启动时自动启动代理", "客户端启动后自动启动上次使用的配置；没有记录时使用最近更新的配置", autoStartInput),
       settingRow("启动时检查更新", "启动后自动查询 GitHub Releases", autoUpdateInput),
-      settingRow("日志缓冲行数", "保存在内存中的最大日志条数（100 - 20000）", maxLogsInput),
+      settingRow("日志缓冲行数", "界面显示的最近日志条数（100 - 20000）", maxLogsInput),
+      settingRow("日志保留天数", "磁盘日志按天保存，超过保留天数的文件会自动清理（1 - 365）", logRetentionInput),
       settingRow("主题", "深色、浅色或跟随系统", themeSelect),
     ),
   );

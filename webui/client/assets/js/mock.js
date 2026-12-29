@@ -60,6 +60,7 @@ export function createMock() {
     updateChannel: "stable",
     updateRepository: "litai686/trojan-go",
     directSites: [...defaultDirectSites],
+    logRetentionDays: 1,
   };
 
   const profiles = [

@@ -118,7 +118,12 @@ func (a *App) dispatch(method string, args []json.RawMessage) (interface{}, erro
 		if err := decodeArg(args, 0, &s); err != nil {
 			return nil, err
 		}
-		return a.store.SaveSettings(s)
+		saved, err := a.store.SaveSettings(s)
+		if err != nil {
+			return nil, err
+		}
+		_ = a.logs.SetRetention(saved.LogRetentionDays)
+		return saved, nil
 	case "main.SettingsService.SetTheme":
 		var theme string
 		if err := decodeArg(args, 0, &theme); err != nil {

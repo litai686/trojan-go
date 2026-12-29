@@ -121,6 +121,25 @@ func TestMemoryAuth(t *testing.T) {
 	auth.Close()
 }
 
+func TestUserIPList(t *testing.T) {
+	u := &User{}
+	if got := u.GetIPList(); len(got) != 0 {
+		t.Fatalf("empty ip list = %v", got)
+	}
+	if !u.AddIP("198.51.100.7") || !u.AddIP("203.0.113.9") || !u.AddIP("198.51.100.7") {
+		t.Fatal("AddIP failed")
+	}
+	got := u.GetIPList()
+	want := []string{"198.51.100.7", "203.0.113.9"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("ip list = %v, want %v", got, want)
+	}
+	u.DelIP("198.51.100.7")
+	if got := u.GetIPList(); len(got) != 1 || got[0] != "203.0.113.9" {
+		t.Fatalf("ip list after delete = %v", got)
+	}
+}
+
 func BenchmarkMemoryUsage(b *testing.B) {
 	cfg := &Config{
 		Passwords: nil,

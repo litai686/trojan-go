@@ -53,6 +53,7 @@ func (s *ServerAPI) GetUsers(stream TrojanServerService_GetUsersServer) error {
 		downloadSpeedLimit, uploadSpeedLimit := user.GetSpeedLimit()
 		ipLimit := user.GetIPLimit()
 		ipCurrent := user.GetIP()
+		ipList := user.GetIPList()
 		err = stream.Send(&GetUsersResponse{
 			Success: true,
 			Status: &UserStatus{
@@ -71,6 +72,7 @@ func (s *ServerAPI) GetUsers(stream TrojanServerService_GetUsersServer) error {
 				},
 				IpCurrent: int32(ipCurrent),
 				IpLimit:   int32(ipLimit),
+				IpList:    ipList,
 			},
 		})
 		if err != nil {
@@ -153,6 +155,7 @@ func (s *ServerAPI) ListUsers(req *ListUsersRequest, stream TrojanServerService_
 		downloadSpeedLimit, uploadSpeedLimit := user.GetSpeedLimit()
 		ipLimit := user.GetIPLimit()
 		ipCurrent := user.GetIP()
+		ipList := user.GetIPList()
 		err := stream.Send(&ListUsersResponse{
 			Status: &UserStatus{
 				User: &User{
@@ -172,6 +175,7 @@ func (s *ServerAPI) ListUsers(req *ListUsersRequest, stream TrojanServerService_
 				},
 				IpLimit:   int32(ipLimit),
 				IpCurrent: int32(ipCurrent),
+				IpList:    ipList,
 			},
 		})
 		if err != nil {

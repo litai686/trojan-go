@@ -75,7 +75,10 @@ func runClient(dataDir, listen string, showToken, resetToken bool, token string,
 	if err != nil {
 		return err
 	}
-	logs := shared.NewLogStore(db)
+	logs, err := shared.NewLogStore(filepath.Join(clientDir, "logs"))
+	if err != nil {
+		return err
+	}
 	defer logs.Close()
 	app := &App{dataDir: dataDir, db: db, auth: auth, logs: logs, hub: shared.NewHub(), store: &Store{db: db}, quit: make(chan struct{})}
 	app.runtime = &Runtime{app: app, state: shared.RuntimeState{Status: "stopped"}}

@@ -70,15 +70,6 @@ CREATE TABLE IF NOT EXISTS web_clients (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS logs (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  ts INTEGER NOT NULL,
-  level TEXT NOT NULL,
-  stream TEXT NOT NULL,
-  source TEXT NOT NULL,
-  text TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS logs_ts ON logs(ts);
 `
 
 const clientSchema = `
@@ -102,15 +93,6 @@ CREATE TABLE IF NOT EXISTS web_sessions (
   token_hash TEXT PRIMARY KEY,
   created_at INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS logs (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  ts INTEGER NOT NULL,
-  level TEXT NOT NULL,
-  stream TEXT NOT NULL,
-  source TEXT NOT NULL,
-  text TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS logs_ts ON logs(ts);
 `
 
 type InitResult struct {
@@ -171,6 +153,9 @@ func InitServerDB(db *sql.DB) (*InitResult, error) {
 	if _, err := db.Exec(serverSchema); err != nil {
 		return nil, err
 	}
+	if err := dropLegacyLogsTable(db); err != nil {
+		return nil, err
+	}
 	res := &InitResult{}
 	if err := ensureServerConfig(db); err != nil {
 		return nil, err
@@ -198,6 +183,9 @@ func InitClientDB(db *sql.DB) (*InitResult, error) {
 	if _, err := db.Exec(clientSchema); err != nil {
 		return nil, err
 	}
+	if err := dropLegacyLogsTable(db); err != nil {
+		return nil, err
+	}
 	res := &InitResult{}
 	if err := ensureClientConfig(db); err != nil {
 		return nil, err
@@ -217,6 +205,14 @@ func InitClientDB(db *sql.DB) (*InitResult, error) {
 		return nil, err
 	}
 	return res, nil
+}
+
+func dropLegacyLogsTable(db *sql.DB) error {
+	if _, err := db.Exec("DROP TABLE IF EXISTS logs"); err != nil {
+		return err
+	}
+	_, _ = db.Exec("PRAGMA incremental_vacuum")
+	return nil
 }
 
 func ensureServerConfig(db *sql.DB) error {
@@ -370,7 +366,7 @@ func DefaultServerConfig() ServerConfig {
 		RemotePort:       80,
 		DisableHTTPCheck: true,
 		LogLevel:         1,
-		LogRetentionDays: 7,
+		LogRetentionDays: 1,
 		ALPN:             []string{"http/1.1"},
 	}
 }
@@ -391,7 +387,7 @@ func DefaultSettings() Settings {
 		UpdateChannel:    "stable",
 		UpdateRepository: "litai686/trojan-go",
 		DirectSites:      append([]string(nil), defaultDirectSites...),
-		LogRetentionDays: 7,
+		LogRetentionDays: 1,
 	}
 }
 
@@ -412,7 +408,7 @@ func NormalizeSettings(s Settings) Settings {
 		s.UpdateRepository = "litai686/trojan-go"
 	}
 	if s.LogRetentionDays <= 0 {
-		s.LogRetentionDays = 7
+		s.LogRetentionDays = 1
 	}
 	return s
 }
@@ -427,7 +423,7 @@ func LoadServerConfig(db *sql.DB) (ServerConfig, error) {
 		return cfg, err
 	}
 	if cfg.LogRetentionDays <= 0 {
-		cfg.LogRetentionDays = 7
+		cfg.LogRetentionDays = 1
 	}
 	if len(cfg.ALPN) == 0 {
 		cfg.ALPN = []string{"http/1.1"}

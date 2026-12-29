@@ -37,6 +37,7 @@ func TestServerAPI(t *testing.T) {
 	time.Sleep(time.Second * 3)
 	common.Must(auth.AddUser("hash1234"))
 	_, user := auth.AuthUser("hash1234")
+	user.AddIP("203.0.113.10")
 	conn, err := grpc.Dial(fmt.Sprintf("127.0.0.1:%d", port), grpc.WithInsecure())
 	common.Must(err)
 	server := NewTrojanServerServiceClient(conn)
@@ -50,6 +51,9 @@ func TestServerAPI(t *testing.T) {
 		fmt.Println(resp.Status.User.Hash)
 		if resp.Status.User.Hash != "hash1234" {
 			t.Fail()
+		}
+		if len(resp.Status.IpList) != 1 || resp.Status.IpList[0] != "203.0.113.10" {
+			t.Fatalf("wrong ip list: %v", resp.Status.IpList)
 		}
 		fmt.Println(resp.Status.SpeedCurrent)
 		fmt.Println(resp.Status.SpeedLimit)
@@ -68,6 +72,9 @@ func TestServerAPI(t *testing.T) {
 	common.Must(err)
 	if resp2.Status.TrafficTotal.DownloadTraffic != 1234 || resp2.Status.TrafficTotal.UploadTraffic != 5678 {
 		t.Fatal("wrong traffic")
+	}
+	if len(resp2.Status.IpList) != 1 || resp2.Status.IpList[0] != "203.0.113.10" {
+		t.Fatalf("wrong ip list in GetUsers: %v", resp2.Status.IpList)
 	}
 
 	stream3, err := server.SetUsers(ctx)

@@ -91,7 +91,10 @@ func runServer(dataDir, listen string, showToken, resetToken bool, token string,
 	if init.BootstrapGenerated {
 		fmt.Printf("Trojan-Go bootstrap client: default / %s\n", init.BootstrapPassword)
 	}
-	logs := shared.NewLogStore(db)
+	logs, err := shared.NewLogStore(filepath.Join(serverDir, "logs"))
+	if err != nil {
+		return err
+	}
 	defer logs.Close()
 	app := &App{dataDir: dataDir, db: db, store: &Store{db: db}, auth: auth, logs: logs, hub: shared.NewHub(), quit: make(chan struct{})}
 	app.core = &Core{app: app, state: shared.RuntimeState{Status: "stopped"}}
@@ -346,8 +349,13 @@ func (c *Core) Start() (shared.RuntimeState, error) {
 			c.client = nil
 		}
 		if err != nil {
-			c.state.Status = "error"
-			c.state.LastError = err.Error()
+			if c.state.Status == "stopping" {
+				c.state.Status = "stopped"
+				c.state.LastError = ""
+			} else {
+				c.state.Status = "error"
+				c.state.LastError = err.Error()
+			}
 		} else {
 			c.state.Status = "stopped"
 		}

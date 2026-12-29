@@ -55,9 +55,6 @@ func (s *Store) CreateClient(in shared.ClientInput) (shared.Client, string, erro
 		}
 	}
 	hash := common.SHA224String(password)
-	if in.Quota == 0 {
-		in.Quota = -1
-	}
 	now := time.Now().UnixMilli()
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -70,6 +67,12 @@ func (s *Store) CreateClient(in shared.ClientInput) (shared.Client, string, erro
 	}
 	if n > 0 {
 		return shared.Client{}, "", errors.New("用户名已存在")
+	}
+	if err := tx.QueryRow("SELECT COUNT(*) FROM users WHERE password=?", hash).Scan(&n); err != nil {
+		return shared.Client{}, "", err
+	}
+	if n > 0 {
+		return shared.Client{}, "", errors.New("密码已被其他客户端使用")
 	}
 	if _, err := tx.Exec("INSERT INTO users(username,password,quota,download,upload) VALUES(?,?,?,0,0)", in.Username, hash, in.Quota); err != nil {
 		return shared.Client{}, "", err
@@ -84,25 +87,50 @@ func (s *Store) CreateClient(in shared.ClientInput) (shared.Client, string, erro
 	return shared.Client{Hash: hash, Username: in.Username, Quota: in.Quota, IPLimit: in.IPLimit, SpeedLimitUp: in.SpeedLimitUp, SpeedLimitDown: in.SpeedLimitDown, Note: in.Note}, password, nil
 }
 
-func (s *Store) UpdateClient(hash string, in shared.ClientInput) error {
+func (s *Store) UpdateClient(hash string, in shared.ClientInput) (string, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer tx.Rollback()
 	name := strings.TrimSpace(in.Username)
 	if name == "" {
-		return errors.New("用户名不能为空")
+		return "", errors.New("用户名不能为空")
 	}
-	if _, err := tx.Exec("UPDATE users SET username=?,quota=? WHERE password=?", name, in.Quota, hash); err != nil {
-		return err
+	newHash := hash
+	if password := strings.TrimSpace(in.Password); password != "" {
+		if h := common.SHA224String(password); h != hash {
+			var n int
+			if err := tx.QueryRow("SELECT COUNT(*) FROM users WHERE password=?", h).Scan(&n); err != nil {
+				return "", err
+			}
+			if n > 0 {
+				return "", errors.New("密码已被其他客户端使用")
+			}
+			newHash = h
+		}
 	}
-	_, err = tx.Exec(`UPDATE web_clients SET username=?,quota=?,ip_limit=?,speed_limit_up=?,speed_limit_down=?,note=?,updated_at=? WHERE hash=?`,
-		name, in.Quota, in.IPLimit, in.SpeedLimitUp, in.SpeedLimitDown, in.Note, time.Now().UnixMilli(), hash)
-	if err != nil {
-		return err
+	if newHash != hash {
+		if _, err := tx.Exec("UPDATE users SET username=?,quota=?,password=? WHERE password=?", name, in.Quota, newHash, hash); err != nil {
+			return "", err
+		}
+		if _, err := tx.Exec(`UPDATE web_clients SET hash=?,username=?,quota=?,ip_limit=?,speed_limit_up=?,speed_limit_down=?,note=?,updated_at=? WHERE hash=?`,
+			newHash, name, in.Quota, in.IPLimit, in.SpeedLimitUp, in.SpeedLimitDown, in.Note, time.Now().UnixMilli(), hash); err != nil {
+			return "", err
+		}
+	} else {
+		if _, err := tx.Exec("UPDATE users SET username=?,quota=? WHERE password=?", name, in.Quota, hash); err != nil {
+			return "", err
+		}
+		if _, err := tx.Exec(`UPDATE web_clients SET username=?,quota=?,ip_limit=?,speed_limit_up=?,speed_limit_down=?,note=?,updated_at=? WHERE hash=?`,
+			name, in.Quota, in.IPLimit, in.SpeedLimitUp, in.SpeedLimitDown, in.Note, time.Now().UnixMilli(), hash); err != nil {
+			return "", err
+		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	return newHash, nil
 }
 
 func (s *Store) DeleteClient(hash string) error {

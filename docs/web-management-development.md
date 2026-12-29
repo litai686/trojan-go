@@ -14,8 +14,8 @@
 2. `CGO_ENABLED=0 go test ./...` 通过（根模块；`desktop` 是独立模块，不纳入）。
 3. 首次运行 `trojan-go server` 自动创建 `<data>/server/trojan-go.db`，打印 token；没有证书时核心状态为 `waiting_cert`。
 4. 首次运行 `trojan-go client` 自动创建 `<data>/client/trojan-go.db`，打印 token；可登录并复用 desktop 页面。
-5. 两端配置、token、会话密钥、日志全部只存在各自 SQLite；不生成配置文件、token 文件、运行配置/临时证书文件。
-6. 服务端日志和客户端日志均写入各自 SQLite `logs` 表，默认保留 7 天；重启管理端后历史日志仍可查询。
+5. 两端配置、token、会话密钥只存在各自 SQLite；日志保存到数据库同目录的 `logs/` 文件夹（自动创建、按天文件、默认保留 1 天）；不生成配置文件、token 文件、运行配置/临时证书文件。
+6. 服务端日志和客户端日志均按天写入各自 `<data>/<server|client>/logs/YYYY-MM-DD.log`，默认保留 1 天；重启管理端后历史日志仍可查询；保留天数由后台设置的 `log_retention_days` / `logRetentionDays` 控制，修改后即时生效并按小时定时清理。
 7. `trojan-go -config` 模式已删除，传入时必须报错；`-url`、`-server`/`-client`（easy 模式）保持原行为。
 
 ---
@@ -29,14 +29,16 @@
 ```text
 trojan-go server
 ├── HTTP 管理端（内嵌服务端 UI）
-├── SQLite：server_config / certificates / web_meta / users / web_clients / logs
+├── SQLite：server_config / certificates / web_meta / users / web_clients
+├── 磁盘日志：logs/YYYY-MM-DD.log（自动创建，默认保留 1 天）
 ├── 子进程管理、日志捕获、gRPC 客户端
 └── 子进程：trojan-go -stdin-format json -stdin-suppress-hint
     └── 实际代理核心（监听 443 等）+ 本地 gRPC API
 
 trojan-go client
 ├── HTTP 管理端（desktop 前端复制 + /wails/runtime.js shim）
-├── SQLite：client_config / profiles / web_meta / logs
+├── SQLite：client_config / profiles / web_meta
+├── 磁盘日志：logs/YYYY-MM-DD.log（自动创建，默认保留 1 天）
 ├── 子进程管理、日志捕获
 └── 子进程：trojan-go -stdin-format json -stdin-suppress-hint
     └── 实际客户端核心
@@ -48,7 +50,7 @@ trojan-go client
 
 - 服务端：`server_config`、`certificates`、`web_clients`、`web_meta` 由管理端维护；`users` 由核心维护累计流量，管理端可增删改配额/用户名/密码哈希。
 - 客户端：`profiles`、`client_config`、`web_meta` 由管理端维护。
-- 两端日志：各自 SQLite 的 `logs` 表。
+- 两端日志：各自 `<data>/<server|client>/logs/` 下按天保存的日志文件（`YYYY-MM-DD.log`），默认保留 1 天；不再写入 SQLite。
 - 核心运行配置每次由管理进程从 SQLite 生成，通过 stdin 传入；不落地。
 
 ### 1.3 安全底线
@@ -141,10 +143,10 @@ func LookupCommand(name string) (Command, bool)
 
 1. 预扫描子命令，解析 `-data-dir`、`-web-listen` 等 flag。
 2. 创建/校验数据目录。
-3. 初始化日志队列（stdout + 内存环形缓冲 + SQLite 批量写）。
+3. 初始化日志队列（数据库同目录 `logs/` 按天文件批量写，自动创建目录）。
 4. 打开/创建 `<data>/server/trojan-go.db`，设置 WAL、`busy_timeout=5000`、`auto_vacuum=INCREMENTAL`，建表。
 5. 初始化默认数据：
-   - `server_config` 为空 -> 写入默认 JSON（含 `log_retention_days: 7`）。
+   - `server_config` 为空 -> 写入默认 JSON（含 `log_retention_days: 1`）。
    - `web_meta.web_token` 为空 -> 生成 32 字节随机 token（Base64 RawURL），打印一次。
    - `web_meta.session_key` 为空 -> 生成 32 字节随机密钥。
    - `users` 为空且 `bootstrap_user_created` 未设置 -> 创建默认用户，写 `users` + `web_clients`，打印随机密码一次，设置 `bootstrap_user_created=1`。
@@ -153,7 +155,7 @@ func LookupCommand(name string) (Command, bool)
 8. 证书检查：
    - 没有激活证书或证书/私钥无法配对：核心状态设为 `waiting_cert`，不启动核心。
    - 有有效证书：生成核心 JSON，启动子进程；等待本地 gRPC 就绪；就绪后遍历 `web_clients`，通过 `SetUsers(Modify)` 重新应用限速/IP 限制。
-9. 捕获子进程 stdout/stderr，批量写 `logs` 并推送 SSE。
+9. 捕获子进程 stdout/stderr，批量写 `logs/` 按天文件并推送 SSE。
 10. 信号处理：停止子进程、关闭 HTTP、刷新日志队列、关闭数据库。
 
 管理端 HTTP 监听失败不阻止核心启动；记录错误，退出时返回非 0。核心启动失败进入 `error`，管理端保持可用。
@@ -164,7 +166,7 @@ func LookupCommand(name string) (Command, bool)
 2. 创建/校验数据目录。
 3. 打开/创建 `<data>/client/trojan-go.db`，设置 WAL、`busy_timeout=5000`、`auto_vacuum=INCREMENTAL`，建表。
 4. 初始化默认数据：
-   - `client_config` 为空 -> 写入默认设置（含 `logRetentionDays: 7`）。
+   - `client_config` 为空 -> 写入默认设置（含 `logRetentionDays: 1`）。
    - `web_meta.web_token` / `session_key` 为空 -> 生成并打印 token。
 5. 启动 HTTP 管理端；启动日志清理任务（启动时一次，之后每小时）。
 6. 若 `client_config.autoStart` 且 `lastProfileId` 存在且有效，自动激活该 profile；否则等待 UI 操作。
@@ -211,10 +213,12 @@ Windows 示例 `C:\Users\<name>\.trojan-go`，macOS/Linux 同理使用用户主�
 ```text
 ~/.trojan-go/
 ├── client/
-│   ├── trojan-go.db      # client_config / profiles / web_meta / logs
+│   ├── trojan-go.db      # client_config / profiles / web_meta
+│   ├── logs/             # YYYY-MM-DD.log，自动创建，默认保留 1 天
 │   └── backups/
 └── server/
-    ├── trojan-go.db      # server_config / certificates / web_meta / users / web_clients / logs
+    ├── trojan-go.db      # server_config / certificates / web_meta / users / web_clients
+    ├── logs/             # YYYY-MM-DD.log，自动创建，默认保留 1 天
     └── backups/
 ```
 
@@ -295,16 +299,6 @@ CREATE TABLE IF NOT EXISTS web_clients (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
-
-CREATE TABLE IF NOT EXISTS logs (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  ts INTEGER NOT NULL,              -- Unix 毫秒
-  level TEXT NOT NULL,              -- DEBUG/INFO/WARN/ERROR/SYSTEM
-  stream TEXT NOT NULL,             -- stdout/stderr/web
-  source TEXT NOT NULL,             -- core/web
-  text TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS logs_ts ON logs(ts);
 ```
 
 `web_meta` 约定：
@@ -343,16 +337,6 @@ CREATE TABLE IF NOT EXISTS web_sessions (
   token_hash TEXT PRIMARY KEY,      -- 会话 token 的 SHA-256 哈希
   created_at INTEGER NOT NULL
 );
-
-CREATE TABLE IF NOT EXISTS logs (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  ts INTEGER NOT NULL,
-  level TEXT NOT NULL,
-  stream TEXT NOT NULL,
-  source TEXT NOT NULL,
-  text TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS logs_ts ON logs(ts);
 ```
 
 客户端 `web_meta` 只使用 `schema_version`、`web_token`、`session_key`。
@@ -369,7 +353,7 @@ CREATE INDEX IF NOT EXISTS logs_ts ON logs(ts);
   "remote_port": 80,
   "disable_http_check": true,
   "log_level": 1,
-  "log_retention_days": 7,
+  "log_retention_days": 1,
   "sni": "",
   "alpn": ["http/1.1"],
   "router": {"enabled": false}
@@ -388,7 +372,7 @@ CREATE INDEX IF NOT EXISTS logs_ts ON logs(ts);
 - `updateRepository: "litai686/trojan-go"`
 - `directSites`: 使用 `DefaultDirectSites()` 的完整列表
 
-另加 Web 端字段 `logRetentionDays: 7`。桌面设置页不展示该字段时，保存设置必须保留已有值。
+另加 Web 端字段 `logRetentionDays: 1`。桌面设置页不展示该字段时，保存设置必须保留已有值。
 
 ### 4.7 用户与流量语义
 
@@ -548,7 +532,7 @@ Cache-Control: no-store
 | `#/clients` | 用户列表、搜索、增删改、重置流量、配额、限速、IP 限制、复制连接信息 |
 | `#/certs` | 证书列表、上传、应用、删除、下载公共证书、到期提醒；自签仅测试 |
 | `#/settings` | 监听/回退地址、`disable-http-check`、日志级别、保留天数、SNI、ALPN、router、token 轮换、备份 |
-| `#/logs` | 实时 + 历史 SQLite 日志、级别/时间/关键字过滤、暂停、清空、下载、7 天保留提示 |
+| `#/logs` | 实时 + 磁盘历史日志（按天文件）、级别/时间/关键字过滤、暂停、清空、下载、1 天保留提示 |
 
 服务端 UI 同样是纯 HTML/CSS/JS ESM，无构建步骤、无 CDN；静态资源使用 `go:embed`，只允许 GET/HEAD，响应 `Cache-Control: no-store`，未登录时 `/` 返回登录页。
 
@@ -804,7 +788,7 @@ X-Requested-With: XMLHttpRequest
 - Profile 的 JSON 结构与 `desktop/internal/store/models.go` 完全一致。
 - 校验/渲染逻辑复制/平移 `desktop/internal/trojan/config.go`。
 - 分享令牌复制/平移 `desktop/internal/share/share.go`，保持 `TGD1:` 前缀和固定 key。
-- `GetLogs` 从客户端 SQLite `logs` 查询；`ClearLogs` 删除 `logs` 并推送 `runtime:cleared`。
+- `GetLogs` 从客户端 `logs/` 磁盘目录查询；`ClearLogs` 删除日志文件并推送 `runtime:cleared`。
 - `UpdateService.Check` 返回 `{currentVersion, available:false}`；`Install`/`Restart` 返回“Web 模式不支持自动更新”。
 - `SystemService.OpenURL` 只允许 https，在管理端主机执行。
 - `FrontendReady` no-op，可记录日志。
@@ -814,7 +798,7 @@ X-Requested-With: XMLHttpRequest
 - `profiles` 表：`id`、`name`、`config_json`（与 `ProfileConfig` 一致）、时间戳。
 - `client_config` 表：单行 `Settings` JSON + `logRetentionDays`。
 - `web_meta`：token/session/schema。
-- `logs`：与服务端同结构。
+- 日志文件：数据库同目录 `logs/YYYY-MM-DD.log`，自动创建，默认保留 1 天。
 - 激活 profile：从 `profiles` 读取，内存生成 JSON，stdin 启动子进程；不写运行配置文件。
 - 本期不自动迁移 desktop 的 `profiles.json` / `settings.json`；首次启动 `profiles` 为空。desktop 的 JSON 模型只作为字段和校验参考。
 - `RuntimeState`：`pid` 为子进程 PID；`binaryPath` 为当前可执行文件；`localAddr`/`serverAddr` 来自 profile。
@@ -841,24 +825,26 @@ X-Requested-With: XMLHttpRequest
 核心 stdout/stderr
   -> 按行读取（单行最大 1 MiB，超出截断）
   -> 解析级别（复用 desktop ParseLogLine 思路）
-  -> 内存环形缓冲（SSE 实时推送，100ms 批量）
-  -> 有界队列 -> SQLite `logs` 批量事务（100-500ms）
+  -> 有界队列（容量 2048，队列满丢弃，绝不阻塞核心管道）
+  -> 每 200ms 或 128 条批量追加到 `<data>/<server|client>/logs/YYYY-MM-DD.log`
+  -> 同时经 SSE `runtime:log` 推送
 ```
 
-- 队列满或 DB 繁忙时，丢弃 DEBUG/TRACE 或最旧待写日志；绝不阻塞核心 stdout 管道。
-- 日志写入与配置/用户表同库；使用 WAL + `busy_timeout` + 重试。
-- 日志行字段：`ts`（Unix 毫秒）、`level`、`stream`（stdout/stderr/web）、`source`（core/web）、`text`。
+- 日志目录与 `trojan-go.db` 同目录，启动时自动创建 `logs/`，目录 `0700`，日志文件 `0600`。
+- 每行格式：`YYYY-MM-DD HH:MM:SS.mmm [LEVEL] [source] [stream] text`（本地时间；换行替换为空格），查询时逐行解析回 `LogEntry`。
+- 日志文件按本地日期归类，跨天自动写入新的一天文件。
 
 ### 9.2 保留与清理
 
-- 服务端：`server_config.log_retention_days` 默认 7，范围 1-365。
-- 客户端：`client_config.logRetentionDays` 默认 7。
-- 启动时清理一次，之后每小时执行 `DELETE FROM logs WHERE ts < ?`；按需 `PRAGMA incremental_vacuum`。
-- 管理页显示日志行数和 DB 大小，便于发现异常增长。
+- 服务端：`server_config.log_retention_days` 默认 1，范围 1-365。
+- 客户端：`client_config.logRetentionDays` 默认 1。
+- 后台设置保存后立即生效，启动时清理一次，之后每小时按当前保留天数清理：删除整天已超出保留窗口的 `YYYY-MM-DD.log` 文件。按 24 小时滚动语义，保留 1 天最多保留今昨两个文件。
+- 只清理符合 `YYYY-MM-DD.log` 的文件，不影响 `daemon.log` 等其他文件。
+- 管理端启动时执行 `DROP TABLE IF EXISTS logs`，自动删除旧版本 SQLite 中的 `logs` 表。
 
 ### 9.3 查询与清空
 
-- 服务端 REST：`GET /api/v1/logs?since=&limit=&level=&q=&from=&to=`，按 `id` 游标增量返回；`q` 使用 `LIKE`。
+- 服务端 REST：`GET /api/v1/logs?since=&limit=&level=&q=&from=&to=`，按天文件顺序读取并逐行解析；无 `since` 返回最近 `limit` 条，有 `since` 按其后的前 `limit` 条返回，结果按 `id` 升序；`q` 为不区分大小写子串匹配。
 - 响应：
 
 ```json
@@ -871,8 +857,8 @@ X-Requested-With: XMLHttpRequest
 ```
 
 - `GET /api/v1/logs/download?...` 返回文本附件。
-- `POST /api/v1/logs/clear` 清空 `logs`，UI 二次确认。
-- 客户端通过 RPC `GetLogs(limit)` / `ClearLogs()` 读写自己的 `logs` 表。
+- `POST /api/v1/logs/clear` 删除 `logs/` 下全部按天日志文件，UI 二次确认。
+- 客户端通过 RPC `GetLogs(limit)` / `ClearLogs()` 读写自己的 `logs/` 目录。
 
 ---
 
@@ -885,7 +871,7 @@ webui/
 ├── internal/
 │   ├── auth/          # token、Cookie、限流、中间件
 │   ├── httpx/         # JSON、错误、Body 限制、安全头
-│   ├── logstore/      # logs 批量写入、查询、清理
+│   ├── logstore/      # logs 按天文件写入、查询、清理
 │   ├── loghub/        # 环形缓冲、SSE 批量
 │   ├── browser/       # 打开 URL/目录
 │   └── assetsync/     # 前端同步/比较辅助
@@ -983,7 +969,7 @@ CGO_ENABLED=0 go test ./...
 
 | 阶段 | 内容 | 完成条件 |
 |---|---|---|
-| M1 | 子命令、数据目录、两端 SQLite 建表/默认值/token、登录页、静态资源、子进程 stdin 管理、logstore/loghub | `trojan-go server/client` 能启动并登录，日志入库 |
+| M1 | 子命令、数据目录、两端 SQLite 建表/默认值/token、登录页、静态资源、子进程 stdin 管理、logstore/loghub | `trojan-go server/client` 能启动并登录，日志落盘 |
 | M2 | 客户端 Web：Wails shim、RPC、profiles/client_config、资产同步、子进程状态机 | 复用 desktop 页面完成基本客户端操作 |
 | M3 | 服务端核心：内联 PEM、证书入库/应用、设置、gRPC 客户端、用户 CRUD、总览 | 上传证书后核心启动；用户流量管理可用 |
 | M4 | 安全加固、日志查询/清理/保留、跨平台进程清理、构建脚本、文档 | 全部测试通过，发布 `full` 产物 |
@@ -997,7 +983,7 @@ CGO_ENABLED=0 go test ./...
 | 包 | 必须覆盖 |
 |---|---|
 | `webui/internal/auth` | token 比较、持久会话、退出/轮换失效、会话 token 哈希存储、限流、401 |
-| `webui/internal/logstore` | 批量写、游标分页、级别/关键字/时间过滤、7 天清理、并发 |
+| `webui/internal/logstore` | 批量写、按天文件、游标分页、级别/关键字/时间过滤、1 天清理、并发 |
 | `webui/internal/loghub` | 环形缓冲、SSE 批量、清空、并发 |
 | `webui/server/db` | 建表、WAL、默认值、迁移、token/session/bootstrap |
 | `webui/server/settings` | 读写、校验、默认值、核心 JSON 生成 |
@@ -1031,7 +1017,7 @@ CGO_ENABLED=0 go test ./...
 - [ ] 服务端日志重启后仍可查；保留期改为 1 天后旧日志被清理。
 - [ ] 删除 DB 后重启，token/引导用户重新生成，证书为空。
 - [ ] `trojan-go client` 首次登录，新建/导入 profile，激活，本地 SOCKS/HTTP 可用，日志持久化。
-- [ ] 客户端清空日志、7 天清理生效。
+- [ ] 客户端清空日志、1 天清理生效。
 - [ ] 分享令牌导出/导入与 desktop 互通。
 - [ ] 停止/重启客户端，子进程不残留。
 - [ ] 反向代理 HTTPS + SSE、Cookie Secure、远程绑定警告正常。

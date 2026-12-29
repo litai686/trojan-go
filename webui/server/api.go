@@ -42,7 +42,7 @@ func (a *App) handleOverview(w http.ResponseWriter, r *http.Request) {
 		"local_addr": cfg.LocalAddr,
 		"local_port": cfg.LocalPort,
 		"users":      len(clients),
-		"online":    online,
+		"online":     online,
 		"traffic":    traffic,
 		"health":     health,
 	})
@@ -92,6 +92,7 @@ func (a *App) handleClients(w http.ResponseWriter, r *http.Request) {
 				items[i].Online = st.IpCurrent > 0
 				items[i].IPCurrent = int(st.IpCurrent)
 				items[i].IPLimit = int(st.IpLimit)
+				items[i].IPList = st.IpList
 				if st.SpeedCurrent != nil {
 					items[i].SpeedDown = st.SpeedCurrent.DownloadSpeed
 					items[i].SpeedUp = st.SpeedCurrent.UploadSpeed
@@ -145,12 +146,17 @@ func (a *App) handleClientAction(w http.ResponseWriter, r *http.Request) {
 			shared.WriteError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		if err := a.store.UpdateClient(hash, in); err != nil {
+		newHash, err := a.store.UpdateClient(hash, in)
+		if err != nil {
 			shared.WriteError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		_ = a.core.ModifyUser(hash, in.IPLimit, in.SpeedLimitUp, in.SpeedLimitDown)
-		shared.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		if newHash != hash {
+			_ = a.core.ChangeUser(hash, newHash)
+		} else {
+			_ = a.core.ModifyUser(hash, in.IPLimit, in.SpeedLimitUp, in.SpeedLimitDown)
+		}
+		shared.WriteJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "hash": newHash})
 	case http.MethodDelete:
 		if err := a.store.DeleteClient(hash); err != nil {
 			shared.WriteError(w, http.StatusInternalServerError, err.Error())
@@ -284,12 +290,13 @@ func (a *App) handleSettings(w http.ResponseWriter, r *http.Request) {
 			cfg.ALPN = []string{"http/1.1"}
 		}
 		if cfg.LogRetentionDays <= 0 {
-			cfg.LogRetentionDays = 7
+			cfg.LogRetentionDays = 1
 		}
 		if err := a.store.SaveConfig(cfg); err != nil {
 			shared.WriteError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		_ = a.logs.SetRetention(cfg.LogRetentionDays)
 		shared.WriteJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "needRestart": true})
 	default:
 		shared.WriteError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -301,10 +308,12 @@ func (a *App) handleSettingsAction(w http.ResponseWriter, r *http.Request) {
 		shared.WriteError(w, http.StatusNotFound, "not found")
 		return
 	}
-	if err := a.store.SaveConfig(shared.DefaultServerConfig()); err != nil {
+	cfg := shared.DefaultServerConfig()
+	if err := a.store.SaveConfig(cfg); err != nil {
 		shared.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	_ = a.logs.SetRetention(cfg.LogRetentionDays)
 	shared.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
