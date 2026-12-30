@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"io"
 	"io/ioutil"
 	"net"
@@ -113,7 +114,12 @@ func (s *Server) acceptLoop() {
 				} else {
 					// in other cases, simply close it
 					tlsConn.Close()
-					log.Error(common.NewError("tls handshake failed").Base(err))
+					logErr := common.NewError("tls handshake failed").Base(err)
+					if errors.Is(err, io.EOF) {
+						log.Info(logErr)
+					} else {
+						log.Error(logErr)
+					}
 				}
 				return
 			}
